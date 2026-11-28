@@ -2,11 +2,11 @@
 
 Desktop application for faithful transcription of handwritten Tagalog letters. Scribe imports scanned PDFs and images, separates individual letters, builds a human-verified reference dataset (with Gemini as an optional, authorized "teacher"), trains a specialized handwriting model, and transcribes offline with that model in Rust.
 
-**Status (2026-11-28):** all ten milestones are implemented and tested on synthetic data. Gates that need real letters, a Gemini key and authorization, or a second machine are still open; see [TASKS.md](TASKS.md). **No accuracy on real handwriting has been measured yet.**
+**Status (2026-11-29):** all ten milestones are implemented and tested on synthetic data. Gates that need real letters, a Gemini key and authorization, or a second machine are still open; see [TASKS.md](TASKS.md). **No accuracy on real handwriting has been measured yet.**
 
 ## What it does
 
-- **Import.** Folder preview (new files, duplicates, rejected files), validated non-destructive import (SHA-256, read-only originals), automatic letter-boundary proposals with reasons, and an editor to split, merge, move, reorder, rotate and crop, with undo.
+- **Import.** Folder preview (new files, duplicates, rejected files), validated non-destructive import (SHA-256, read-only originals), automatic letter-boundary proposals with reasons, automatic straightening of tilted or angled photos, and an editor to split, merge, move, reorder, rotate, crop and straighten, with undo.
 - **Gemini reference (cloud, off by default).** Each batch needs explicit authorization and shows the destination, model, pages and estimated tokens. Raw output is stored as received; human corrections are separate revisions.
 - **Review.** Side-by-side handwriting and transcript, highlighting of uncertain words and `[illegible]`, line bands synchronized with the text, manual (blind) transcription, and verified / corrected / rejected / ambiguous statuses.
 - **Dataset.** Writer groups, labels and training permission per letter; permanent grouped train/val/test splits; immutable snapshots.
@@ -26,14 +26,32 @@ Desktop application for faithful transcription of handwritten Tagalog letters. S
 
 ## Develop
 
-Requirements: Rust (MSVC), Node 20+, Windows 11 with WebView2.
+Requirements (Windows 11, which includes WebView2):
 
+- Rust 1.90 or newer with the MSVC toolchain (Visual Studio Build Tools, "Desktop development with C++")
+- Node.js 20.19+ or 22.12+ (required by Vite 8)
+- Git; Python 3.11 only for the metric tests and for training
+
+Run the app, starting in the repository root (PowerShell; the commands are on separate lines because Windows PowerShell 5.1 does not support `&&`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-pdfium.ps1   # once: checksum-pinned PDFium
+cd app
+npm ci
+npm run tauri dev     # opens Scribe; data folder C:\ScribeData (set SCRIBE_DATA to use another)
 ```
-powershell -File scripts/fetch-pdfium.ps1
-cd app && npm install && npm run tauri dev       # data folder: C:\ScribeData (set SCRIBE_DATA to override)
-cargo test --workspace                           # 44 Rust tests, all on synthetic fixtures
+
+Tests, from the repository root (in a second terminal while the app runs):
+
+```powershell
+cargo test --workspace                           # 53 Rust tests, all on synthetic fixtures
+cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests    # metric definitions shared with Rust
 ```
+
+- **Installer:** see [docs/RELEASE.md](docs/RELEASE.md). `npx tauri build` in `app` produces `target\release\bundle\nsis\Scribe_<version>_x64-setup.exe`.
+- **Gemini (optional):** paste an API key under **Settings**. It is stored in Windows Credential Manager. The `GEMINI_API_KEY` environment variable also works. Every batch still needs explicit authorization.
+- **Training (optional, NVIDIA GPU):** see [training/README.md](training/README.md).
 
 Letters, databases, model weights, datasets and keys are never committed (see `.gitignore`). Never put private letters in issues or test fixtures.
 

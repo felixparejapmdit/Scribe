@@ -4,15 +4,20 @@ A release is production-ready only when every gate below passes (directive §15)
 
 ## Build
 
-```
-powershell -File scripts/fetch-pdfium.ps1        # checksum-pinned PDFium chromium/8125 + licences
+From the repository root, in PowerShell (one command per line; Windows PowerShell 5.1 has no `&&`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-pdfium.ps1   # checksum-pinned PDFium chromium/8125 + licences
 python scripts/notices.py                         # regenerate THIRD_PARTY_NOTICES.md (review flagged licences)
-cargo test --workspace && cargo clippy --workspace --all-targets
+cargo test --workspace
+cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests
-cd app && npm ci && npx tauri build               # -> target/release/bundle/nsis/Scribe_<version>_x64-setup.exe
+cd app
+npm ci
+npx tauri build                                   # -> target\release\bundle\nsis\Scribe_<version>_x64-setup.exe
 ```
 
-The installer is per-user NSIS. It contains `scribe-app.exe`, `pdfium.dll`, `licenses/` and `THIRD_PARTY_NOTICES.md`, and nothing else: no model weights, test data, credentials or Python. Release builds contain no paths from the build machine. The dev-checkout fallbacks exist only in debug builds.
+The installer is per-user NSIS. It contains `scribe-app.exe`, `pdfium.dll`, `licenses/` and `THIRD_PARTY_NOTICES.md`, and nothing else: no model weights, test data, credentials or Python. Release builds contain no project, data or letter paths, and the dev-checkout fallbacks exist only in debug builds. Like any Rust binary, the executable does contain the source locations of third-party crates and the standard library, under the build account's `.cargo\registry` and `.rustup` folders. That means the build account's user name appears in it, so build from a neutral account if that matters. (2026-11-29 check: 478 such strings, all under `.cargo\registry` or `.rustup`, and none from the project.)
 
 ## Gates
 

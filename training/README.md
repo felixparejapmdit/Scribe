@@ -9,7 +9,7 @@ python -m venv training/.venv
 training/.venv/Scripts/python -m pip install --no-cache-dir -r training/requirements.txt
 ```
 
-This needs about 3.2 GB for PyTorch 2.14.1 (CUDA 13.0) and transformers 5.24.1. The base model (`microsoft/trocr-base-handwritten`, MIT licence, pinned revision, about 1.3 GB) downloads into `training/.hf-cache` on first use.
+Use Python 3.11 and an NVIDIA driver that supports CUDA 13.0. This needs about 3.2 GB for PyTorch 2.14.1 (CUDA 13.0) and transformers 5.24.1. The base model (`microsoft/trocr-base-handwritten`, MIT licence, pinned revision, about 1.3 GB) downloads into `training/.hf-cache` on first use.
 
 ## Workflow
 
