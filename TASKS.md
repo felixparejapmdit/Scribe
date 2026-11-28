@@ -3,17 +3,26 @@
 | Milestone | Deliverable | Exit evidence | Status |
 |---|---|---|---|
 | 1 | Existing repository audit and architecture | Read-only findings, resource/license plan and approval | Done 2026-11-28 (owner approved: build fresh, Tauri v2, C:\ScribeData) |
-| 2 | PDF ingestion and correspondence segmentation | Folder import, stable IDs, split/merge/reorder and source integrity | Implemented and tested; awaiting owner review (see open items) |
-| 3 | Gemini reference transcription pipeline | Authorized API smoke test, structured provenance, denial and retry tests | Pending |
-| 4 | Dataset management and human verification | Verified aligned samples, immutable versions, grouped splits | Pending |
-| 5 | Pretrained model evaluation and fine-tuning | Measured baselines and reproducible training within budget | Pending |
-| 6 | Model evaluation and graduation | Independent CER/WER and Gemini comparison, graduation decision | Pending |
-| 7 | Rust local inference integration | Offline Rust inference, parity, cancellation and artifact integrity | Pending |
-| 8 | Human-in-the-loop learning | Verified corrections, retraining and rollback | Pending |
-| 9 | Complete UI integration and production hardening | Desktop usability, access controls, backup restore and storage tests | Pending |
-| 10 | End-to-end testing, packaging and release | Graduation passed, clean-machine install without Python, offline E2E and owner sign-off | Pending |
+| 2 | PDF ingestion and correspondence segmentation | Folder import, stable IDs, split/merge/reorder and source integrity | Implemented and tested. Open: boundary accuracy on real letters (needs an owner-labelled sample) |
+| 3 | Gemini reference transcription pipeline | Authorized API smoke test, structured provenance, denial and retry tests | Implemented; denial, retry, provenance and idempotency tested against a mock. **Blocked:** live smoke test needs a paid-tier key, organizational authorization and a terms review |
+| 4 | Dataset management and human verification | Verified aligned samples, immutable versions, grouped splits | Implemented and tested (synthetic). **Blocked:** real verified samples need letters and reviewers |
+| 5 | Pretrained model evaluation and fine-tuning | Measured baselines and reproducible training within budget | Pipeline measured on synthetic data (5.40 GB peak VRAM). **Blocked:** real zero-shot baseline and fine-tuning need verified letters |
+| 6 | Model evaluation and graduation | Independent CER/WER and Gemini comparison, graduation decision | Implemented and tested. **Blocked:** a real graduation decision needs held-out verified letters plus a Gemini baseline |
+| 7 | Rust local inference integration | Offline Rust inference, parity, cancellation and artifact integrity | Done: parity 0.89% disagreement CER (gate ≤ 1%), integrity, cancellation. Open issue: CPU speed ≈3.5–4 s/line |
+| 8 | Human-in-the-loop learning | Verified corrections, retraining and rollback | Implemented and tested end to end with a stand-in trainer and a real GPU smoke run. Real retraining waits on data |
+| 9 | Complete UI integration and production hardening | Desktop usability, access controls, backup restore and storage tests | Implemented and tested; live UI checks done. Open: owner usability review |
+| 10 | End-to-end testing, packaging and release | Graduation passed, clean-machine install without Python, offline E2E and owner sign-off | E2E test passes; installer built; release binary verified standalone. **Not met:** graduation, clean-machine install (no second machine), owner sign-off |
 
 Record commands, results, regressions, disk delta, risks and approval at every gate.
+
+## What is needed from the owner to close the open gates
+
+1. About 50–100 representative real letters (PDF), kept local, with boundary decisions for a small labelled sample (M2 accuracy).
+2. A decision on Gemini: organizational and data-owner approval, a paid-tier API key (stored in Windows Credential Manager from Settings), and agreed cost limits (M3). Until then the cloud switch stays off.
+3. Reviewers to verify transcripts and save line layouts; ideally blind (manual) transcription for the test letters (M4).
+4. Agreed graduation thresholds (Models → Graduation criteria). The current defaults are strict placeholders (M6).
+5. A clean Windows 11 machine or VM for the install test, and a second drive for backups (M10).
+6. Approval to install the CUDA toolkit (≈3 GB) if GPU-speed local inference is wanted (M7 performance).
 
 ## Milestone 1 record — 2026-11-28
 
@@ -49,3 +58,30 @@ Record commands, results, regressions, disk delta, risks and approval at every g
 1. Owner review of the editor UI on real hardware (the native folder picker was not automated).
 2. Boundary accuracy on real letters is unmeasured; needs an owner-labelled sample of real PDFs (kept local, never sent anywhere).
 3. Not yet built: batch progress persistence across restarts, cache size cap (M9), PDFium process isolation (M9), recovery dialog when the data root cannot be opened (M9).
+
+## Milestones 3–10 record — 2026-11-28
+
+All automated tests use synthetic data. No real letter was imported, sent to Gemini, or used for training.
+
+**Commands run:** `cargo test --workspace` (45 passed, 0 failed), `cargo clippy --workspace --all-targets` (0 warnings), `python -m unittest discover -s training/tests` (3 passed), `npm run build` (tsc + vite pass), `npx tauri build` (NSIS installer).
+
+| Milestone | Tests | Live and measured evidence |
+|---|---|---|
+| 3 Teacher | m3.rs (6): default-deny gate, plain HTTP refused, request format, 503 retry, schema validation, idempotency, edit-after-authorization block, key never stored in the database | Live UI against a local mock: dialog shows destination, model, pages and estimate; send disabled until confirmed |
+| 4 Dataset | m4.rs (5) + line unit tests: detection, versioned layouts, writer group fixed after split, only verified/corrected lines, [illegible] and misaligned pages excluded with reasons, test split in its own file | Live UI: review → corrected revision, band overlay, snapshot v0001 with 7 crops; crop matches its text |
+| 5 Training | Python metric tests | Synthetic snapshot (400/60/60): zero-shot strict CER 6.82%; fine-tune 3 epochs in 81.8 s, **peak VRAM 5.40 GB**, 2.68 GB checkpoints. Synthetic validation CER (0.05%) is not evidence of real accuracy |
+| 6 Graduation | m6.rs (4): compare with Gemini on identical letters, weak model refused, synthetic or tampered refused, missing baseline blocks, approval + rollback | — |
+| 7 Inference | m7.rs (2) with a tiny random TrOCR: integrity, active-model rule, cancellation, decoding | Real TrOCR weights: Rust vs Python parity on 40 lines, disagreement CER **0.89%** (pass). CPU speed ≈3.5–4 s/line |
+| 8 HITL | m8.rs (2): corrections become targets only after review; separate training run → export → candidate only; interrupted-run recovery | Fine-tuned smoke model exported, registered in the release app, refused as active (synthetic), ran in experimental mode |
+| 9 Hardening | m9.rs (5): exports keep ñ/g̃ and provenance, backup/restore round trip, tamper detection, search escaping, cache trim | Release data folder ACL: Administrators, SYSTEM, current user only |
+| 10 Release | m10_e2e.rs: import → Gemini mock → review → snapshot → registration → offline transcription → graduation → export → backup → restore; asserts no network after the authorized batch | Installer `Scribe_0.1.0_x64-setup.exe` ≈7.7 MB; release exe has no build-machine paths; standalone run from a folder with only the exe and pdfium.dll |
+
+**Defects found by live checks and fixed:** a retry kept the first attempt's error; the transcript view did not reload after a Gemini batch; deduplication dropped crops with different text; `train.py` overrode TrOCR's decoder start token (would have handicapped the baseline); transformers 5 file names were not recognized by export and loader; full-width line crops made the model invent trailing text (crops are now trimmed to the ink for both datasets and inference).
+
+**Engine decision:** candle instead of ONNX Runtime (rationale and measurements in docs/RUST_INFERENCE.md).
+
+**Disk:** C: free went from 154.2 GB (start) to 122.5 GB (31.7 GB used): Rust build cache 23.7 GB, training venv 3.2 GB, base model 1.2 GB, synthetic smoke checkpoints and exports 5.0 GB (scratch, disposable). This is over the 30 GB development budget because of rebuildable build cache; see the cleanup note below. It stays within the 50 GB cumulative budget and well above the 30 GB reserve.
+
+**After the crop fix (rebuilt release, fresh data folder):** the synthetic-trained smoke model transcribed the three sample letters (computer-rendered italic, *not handwriting*) with no invented trailing text, at 2.6–3.0 s per line on CPU. Remaining errors: "Itay"→"Italy", "tayong"→"kayong", "ako ng"→"Ako ñg"; line detection missed one indented signature line.
+
+**Cleanup:** removed the disposable smoke checkpoints, exports and test libraries, plus the rebuildable `target/debug/incremental` cache (10.3 GB). C: free is now 131.9 GB, so the project uses 22.3 GB in total (budget 30 GB development / 50 GB cumulative; reserve 30 GB).

@@ -73,7 +73,10 @@ impl Student {
     pub fn load(dir: &Path, id: &str, max_tokens: usize) -> Result<Student> {
         let cfg: VisionEncoderDecoderConfig = serde_json::from_value(read_json(&dir.join("config.json"))?)?;
         let gen = read_json(&dir.join("generation_config.json")).unwrap_or(serde_json::Value::Null);
-        let pre = read_json(&dir.join("preprocessor_config.json")).unwrap_or(serde_json::Value::Null);
+        // transformers < 5: preprocessor_config.json; 5.x: processor_config.json { "image_processor": {...} }.
+        let pre = read_json(&dir.join("preprocessor_config.json"))
+            .or_else(|_| read_json(&dir.join("processor_config.json")).map(|v| v["image_processor"].clone()))
+            .unwrap_or(serde_json::Value::Null);
         let size = pre["size"]["height"].as_u64().or_else(|| pre["size"].as_u64()).unwrap_or(cfg.encoder.image_size as u64) as u32;
         let triple = |v: &serde_json::Value| -> [f32; 3] {
             let a: Vec<f32> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();

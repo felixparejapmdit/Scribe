@@ -2,25 +2,35 @@
 
 The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications. Milestone 1 found no existing Rust application, so Scribe is built fresh (see PROJECT_PLAN.md).
 
-Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF handling and (from M7) inference. The React UI talks to it only through typed Tauri commands and a read-only `scribe://` image protocol. There is no HTTP server. Ordinary operation is offline; only explicitly authorized teacher requests (M3) use the network.
+Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF handling and local inference (candle; see RUST_INFERENCE.md). The React UI talks to it only through typed Tauri commands and a read-only `scribe://` image protocol. There is no HTTP server. Ordinary operation is offline; only explicitly authorized teacher requests (M3) use the network.
 
 ## Repository layout
 
 ```
 Cargo.toml                 workspace
 crates/scribe-core/        domain library, no UI dependency, fully unit-tested
-  src/store.rs             data root layout, SQLite schema and migrations
+  src/store.rs             data root, SQLite schema (5 migrations), access restriction
   src/ingest.rs            folder scan preview, validation, hashing, original copy, import
-  src/render.rs            PDFium/image page rendering, thumbnail cache
+  src/render.rs            PDFium worker (render, PDF writing), image decoding, capped cache
   src/segment.rs           page features and letter-boundary proposals
   src/edit.rs              revisioned segmentation edits, approval, undo
+  src/library.rs           library view and search
+  src/teacher.rs           Gemini adapter and privacy gate (M3)
+  src/transcript.rs        append-only teacher/student/human revisions
+  src/lines.rs             line detection, reviewer layouts, line crops (M4)
+  src/dataset.rs           metadata, grouped splits, immutable snapshots (M4)
+  src/metrics.rs           scribe-norm-1 CER/WER (twin of training/scribe_train/metrics.py)
+  src/models.rs            registry, graduation, approval, rollback (M6)
+  src/infer.rs             candle TrOCR local inference (M7)
+  src/training.rs          separate training runs, export and registration (M8)
+  src/storage.rs, export.rs, backup.rs   guardrails, exports, backup and restore (M9)
 app/                       Vite + React + TypeScript UI
-app/src-tauri/             Tauri shell: commands, scribe:// protocol
-third_party/pdfium/        fetched PDFium DLL (checksum-pinned, not committed)
-training/                  Python training CLI (from M5, separate venv)
+app/src-tauri/             Tauri shell: commands (main.rs, review.rs, model_cmds.rs), scribe:// protocol
+third_party/pdfium/        fetched PDFium DLL and licences (checksum-pinned, not committed)
+training/                  Python training, evaluation, parity, export (separate venv)
 ```
 
-Planned modules (ingestion, segmentation, document library, teacher adapter, review, dataset registry, local inference, job manager, model registry, export, backup) are added to `scribe-core` at their milestones and split into separate crates only if compile times or dependency weight justify it. The Python training CLI exchanges versioned manifests and checksummed artifacts with Rust, never arbitrary commands.
+All planned modules live in `scribe-core`; they would be split into separate crates only if compile times or dependency weight justify it. The Python training CLI exchanges versioned manifests and checksummed artifacts with Rust, never arbitrary commands.
 
 ## Data root (`C:\ScribeData`, override `SCRIBE_DATA`)
 

@@ -28,8 +28,8 @@ PROJECT_DIRECTIVE.md is the authoritative specification. This plan records the M
 | Page images | Rendered on demand; render parameters recorded; disposable cache | 2,500 pages as 300 DPI PNG would be ~12 GB |
 | Teacher | Gemini REST `generateContent`, configurable model, default-deny transfer gate | Directive §3A, docs/TEACHER_STUDENT.md |
 | Student | TrOCR-base-handwritten (MIT) line recognizer + PaddleOCR detector (Apache-2.0) | Fine-tune, not from scratch; fits 8 GB with LoRA/frozen encoder, bf16 |
-| Inference | ONNX Runtime via `ort`; `candle` evaluated only if ONNX parity fails | Directive §9 |
-| Training | Separate Python venv under the data root, manifest/artifact contract | Rust stays the production runtime |
+| Inference | **candle** (pure Rust TrOCR), adopted in M7 instead of ONNX Runtime | No export step or second weight copy; parity measured at 0.89% disagreement CER; see docs/RUST_INFERENCE.md |
+| Training | Separate Python venv in `training/.venv`, base weights in `training/.hf-cache`; manifest/artifact contract | Rust stays the production runtime; private data stays in the data folder |
 
 ## Milestones
 
@@ -56,8 +56,21 @@ PROJECT_DIRECTIVE.md is the authoritative specification. This plan records the M
 
 Heavy jobs are blocked when projected free space falls below 30 GB. Actual deltas are recorded in TASKS.md at every gate.
 
+## Measured so far (synthetic data only)
+
+| Item | Result |
+|---|---|
+| GPU fine-tuning, TrOCR-base, frozen encoder, batch 4×4, bf16 | peak VRAM 5.40 GB of 8 GB; 3 epochs on 400 lines in 82 s |
+| Rust vs Python parity (40 lines) | disagreement CER 0.89% (gate ≤ 1%) |
+| Rust CPU inference speed | ≈3.5–4 s per line (main open performance issue) |
+| Release installer | NSIS, ≈7.7 MB, no model or data inside |
+| Disk used by the project on C: | ≈31.7 GB before cleanup (build cache 23.7 GB) |
+
+Accuracy on real handwritten Tagalog letters has **not** been measured: it needs human-verified letters.
+
 ## Principal risks
 
+0. Local CPU inference is slow (≈3.5–4 s/line). GPU inference needs the CUDA toolkit (≈3 GB, approval required) or quantization work.
 1. Aligning Gemini page text to detected line images needs human review effort.
 2. Human verification throughput, not GPU time, limits dataset size.
 3. A ~334M-parameter line model may not reach the Gemini baseline; the gap will be reported, criteria will not be relaxed silently.

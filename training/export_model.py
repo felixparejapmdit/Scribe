@@ -17,8 +17,10 @@ import pathlib
 import shutil
 import sys
 
-REQUIRED = ["config.json", "model.safetensors", "preprocessor_config.json"]
-TOKENIZER = ["vocab.json", "merges.txt", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "generation_config.json"]
+# transformers < 5 writes preprocessor_config.json + vocab.json; 5.x writes processor_config.json + tokenizer.json.
+REQUIRED = ["config.json", "model.safetensors"]
+OPTIONAL = ["preprocessor_config.json", "processor_config.json", "vocab.json", "merges.txt", "tokenizer.json",
+            "tokenizer_config.json", "special_tokens_map.json", "generation_config.json"]
 TRAINING_KEYS = [
     "status", "base", "base_revision", "snapshot", "snapshot_sha256", "synthetic_data", "args", "versions", "normalization",
     "best_epoch", "best_val_cer_strict", "best_val_report", "train_examples", "val_examples", "skipped_long_labels",
@@ -49,8 +51,12 @@ def main() -> int:
         return 2
     best = run_dir / "best"
     missing = [f for f in REQUIRED if not (best / f).exists()]
-    if missing or not ((best / "vocab.json").exists() or (best / "tokenizer.json").exists()):
-        print(f"checkpoint is incomplete: missing {missing or 'tokenizer vocabulary'}", file=sys.stderr)
+    if not any((best / f).exists() for f in ("preprocessor_config.json", "processor_config.json")):
+        missing.append("image processor configuration")
+    if not any((best / f).exists() for f in ("vocab.json", "tokenizer.json")):
+        missing.append("tokenizer vocabulary")
+    if missing:
+        print(f"checkpoint is incomplete: missing {missing}", file=sys.stderr)
         return 2
     if sha256(best / "model.safetensors") != run.get("best_weights_sha256"):
         print("best/model.safetensors does not match the hash recorded at the end of training", file=sys.stderr)
@@ -62,7 +68,7 @@ def main() -> int:
         return 2
     out.mkdir(parents=True)
     files = {}
-    for name in REQUIRED + [t for t in TOKENIZER if (best / t).exists()]:
+    for name in REQUIRED + [t for t in OPTIONAL if (best / t).exists()]:
         shutil.copy2(best / name, out / name)
         files[name] = sha256(out / name)
     model_id = args.id or "student-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")

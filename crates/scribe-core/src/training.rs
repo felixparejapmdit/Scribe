@@ -17,7 +17,7 @@ use std::process::{Child, Command, Stdio};
 pub fn environment() -> Result<(PathBuf, PathBuf)> {
     let scripts = std::env::var_os("SCRIBE_TRAINING_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../training"));
+        .unwrap_or_else(|| crate::render::dev_path("../../training"));
     let python = std::env::var_os("SCRIBE_PYTHON").map(PathBuf::from).unwrap_or_else(|| scripts.join(".venv/Scripts/python.exe"));
     if !python.exists() || !scripts.join("train.py").exists() {
         return Err(request(
@@ -113,7 +113,8 @@ pub fn start(store: &Store, snapshot_version: i64, opts: &TrainOptions, by: &str
         .arg(&out)
         .args(["--epochs", &opts.epochs.to_string(), "--batch", &opts.batch.to_string(), "--accum", &opts.accum.to_string()])
         .args(["--lr", &opts.lr.to_string(), "--max-steps", &opts.max_steps.to_string()])
-        .env("HF_HOME", store.root().join("hf-cache"))
+        // One shared cache of public base-model weights next to the training scripts (not private data).
+        .env("HF_HOME", scripts.join(".hf-cache"))
         .env("PYTHONUNBUFFERED", "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)

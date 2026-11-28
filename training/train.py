@@ -47,10 +47,14 @@ def load(base: str, revision: str | None):
     processor = TrOCRProcessor.from_pretrained(base, revision=revision)
     model = VisionEncoderDecoderModel.from_pretrained(base, revision=revision, use_safetensors=True)
     tok = processor.tokenizer
-    for cfg in (model.config, model.generation_config):
-        cfg.decoder_start_token_id = tok.cls_token_id
-        cfg.pad_token_id = tok.pad_token_id
-        cfg.eos_token_id = tok.sep_token_id
+    # Keep the pretrained model's own token conventions (TrOCR starts decoding from </s>);
+    # overriding them would handicap the zero-shot baseline. Only fill values that are missing.
+    gen, dec = model.generation_config, model.config.decoder
+    start = gen.decoder_start_token_id if gen.decoder_start_token_id is not None else dec.decoder_start_token_id
+    pad = gen.pad_token_id if gen.pad_token_id is not None else tok.pad_token_id
+    eos = gen.eos_token_id if gen.eos_token_id is not None else tok.sep_token_id
+    for cfg in (model.config, gen):
+        cfg.decoder_start_token_id, cfg.pad_token_id, cfg.eos_token_id = start, pad, eos
     return processor, model
 
 

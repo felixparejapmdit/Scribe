@@ -177,12 +177,33 @@ pub fn save_layout(store: &Store, letter: &str, page_id: &str, bands: &[Band], b
     Ok(())
 }
 
-/// Crops one line band out of a transformed page image (full width).
+/// Crops one line band out of a transformed page image, trimmed horizontally to the ink with a
+/// small margin. The same function produces dataset crops and inference crops, so training and
+/// production see identical geometry; long blank stretches otherwise invite the model to invent text.
 pub fn crop_band(page: &RgbImage, band: Band) -> RgbImage {
-    let h = page.height();
+    let (w, h) = page.dimensions();
     let y0 = ((band[0] * h as f32) as u32).min(h - 1);
     let y1 = ((band[1] * h as f32).ceil() as u32).clamp(y0 + 1, h);
-    image::imageops::crop_imm(page, 0, y0, page.width(), y1 - y0).to_image()
+    let strip = image::imageops::crop_imm(page, 0, y0, w, y1 - y0).to_image();
+    let luma = |p: &image::Rgb<u8>| (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) as i32;
+    let mut hist = [0u32; 256];
+    for p in strip.pixels() {
+        hist[luma(p).clamp(0, 255) as usize] += 1;
+    }
+    let half = strip.pixels().len() as u32 / 2;
+    let mut seen = 0;
+    let paper = hist.iter().position(|&n| {
+        seen += n;
+        seen >= half
+    });
+    let threshold = paper.unwrap_or(255) as i32 - 50;
+    let inked = |x: u32| (0..strip.height()).any(|y| luma(strip.get_pixel(x, y)) < threshold);
+    let (Some(left), Some(right)) = ((0..w).find(|&x| inked(x)), (0..w).rev().find(|&x| inked(x))) else {
+        return strip;
+    };
+    let pad = (strip.height() / 2).max(8);
+    let (x0, x1) = (left.saturating_sub(pad), (right + pad + 1).min(w));
+    image::imageops::crop_imm(&strip, x0, 0, x1 - x0, strip.height()).to_image()
 }
 
 #[cfg(test)]
@@ -214,5 +235,23 @@ mod tests {
         assert!(validate(&[[0.1, 0.3], [0.2, 0.4]]).is_err());
         assert!(validate(&[[0.1, 0.1001]]).is_err());
         assert!(validate(&[[0.1, 0.2], [0.2, 0.3]]).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod crop_tests {
+    use super::*;
+
+    #[test]
+    fn band_crop_is_trimmed_to_the_ink() {
+        // Ink only between x = 100 and 299 on a 1000 px wide page.
+        let page = RgbImage::from_fn(1000, 200, |x, y| {
+            image::Rgb(if (100..300).contains(&x) && (90..110).contains(&y) { [20, 20, 60] } else { [240, 235, 220] })
+        });
+        let crop = crop_band(&page, [0.4, 0.6]);
+        assert!((40..=41).contains(&crop.height()), "height {}", crop.height());
+        assert!(crop.width() < 300 && crop.width() > 200, "width {}", crop.width());
+        let blank = crop_band(&RgbImage::from_pixel(500, 100, image::Rgb([250, 250, 250])), [0.2, 0.4]);
+        assert_eq!(blank.width(), 500, "no ink: left as is");
     }
 }

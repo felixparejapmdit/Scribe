@@ -160,3 +160,40 @@ pub fn gemini_reply(transcription: &serde_json::Value) -> String {
     })
     .to_string()
 }
+
+/// A tiny, randomly initialised TrOCR with the real architecture and file layout (plumbing tests only).
+pub fn tiny_package(root: &Path, id: &str) -> PathBuf {
+    use candle_core::{DType, Device};
+    use candle_nn::{VarBuilder, VarMap};
+    use candle_transformers::models::{trocr, vit};
+    use serde_json::json;
+    use std::fs;
+    let dir = root.join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let enc = json!({"hidden_size": 32, "num_hidden_layers": 1, "num_attention_heads": 2, "intermediate_size": 64, "hidden_act": "gelu",
+        "layer_norm_eps": 1e-12, "image_size": 32, "patch_size": 16, "num_channels": 3, "qkv_bias": true});
+    let dec = json!({"vocab_size": 12, "d_model": 32, "cross_attention_hidden_size": 32, "decoder_layers": 1, "decoder_attention_heads": 2,
+        "decoder_ffn_dim": 64, "activation_function": "gelu", "max_position_embeddings": 64, "dropout": 0.0, "attention_dropout": 0.0,
+        "activation_dropout": 0.0, "decoder_start_token_id": 2, "init_std": 0.02, "decoder_layerdrop": 0.0, "use_cache": true,
+        "scale_embedding": false, "pad_token_id": 1, "bos_token_id": 0, "eos_token_id": 2, "decoder_vocab_size": null,
+        "use_learned_position_embeddings": true, "tie_word_embeddings": true});
+    let varmap = VarMap::new();
+    let vb = VarBuilder::from_varmap(&varmap, DType::F32, &Device::Cpu);
+    let ec: vit::Config = serde_json::from_value(enc.clone()).unwrap();
+    let dc: trocr::TrOCRConfig = serde_json::from_value(dec.clone()).unwrap();
+    trocr::TrOCRModel::new(&ec, &dc, vb).unwrap();
+    varmap.save(dir.join("model.safetensors")).unwrap();
+    fs::write(dir.join("config.json"), json!({"encoder": enc, "decoder": dec}).to_string()).unwrap();
+    fs::write(dir.join("preprocessor_config.json"), json!({"size": {"height": 32, "width": 32}, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]}).to_string()).unwrap();
+    let vocab = json!({"<s>": 0, "<pad>": 1, "</s>": 2, "<unk>": 3, "M": 4, "a": 5, "h": 6, "l": 7, "Ġ": 8, "k": 9, "o": 10, "ng": 11});
+    fs::write(dir.join("vocab.json"), vocab.to_string()).unwrap();
+    let files: serde_json::Map<String, serde_json::Value> = ["config.json", "model.safetensors", "preprocessor_config.json", "vocab.json"]
+        .iter()
+        .map(|f| (f.to_string(), json!(scribe_core::ingest::sha256_file(&dir.join(f)).unwrap())))
+        .collect();
+    let pkg = json!({"format": "scribe-model/1", "id": id, "architecture": "trocr-vision-encoder-decoder", "base": "tiny-random",
+        "base_revision": "none", "snapshot_sha256": "none", "synthetic_data": true, "runtime": {"max_new_tokens": 6}, "files": files});
+    fs::write(dir.join("model.json"), pkg.to_string()).unwrap();
+    dir
+}
+

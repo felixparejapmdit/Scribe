@@ -276,17 +276,24 @@ fn write_text_pdf(pdfium: &Pdfium, lines: &[(String, bool)], font: &Path) -> Res
     doc.save_to_bytes().map_err(pdf_err)
 }
 
-/// `SCRIBE_PDFIUM_DIR`, else next to the executable (packaged app), else the dev checkout.
+/// `SCRIBE_PDFIUM_DIR`, else next to the executable (packaged app), else (debug builds only) the dev checkout.
 fn locate_pdfium() -> PathBuf {
     if let Some(dir) = std::env::var_os("SCRIBE_PDFIUM_DIR") {
         return dir.into();
     }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
-        if Pdfium::pdfium_platform_library_name_at_path(&dir).exists() {
-            return dir;
-        }
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
+    if cfg!(debug_assertions) && !Pdfium::pdfium_platform_library_name_at_path(&exe_dir).exists() {
+        return dev_path("../../third_party/pdfium");
     }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/pdfium")
+    exe_dir
+}
+
+/// Paths inside the source checkout, for development and tests only (absent from release builds).
+pub(crate) fn dev_path(rel: &str) -> PathBuf {
+    #[cfg(debug_assertions)]
+    return Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
+    #[cfg(not(debug_assertions))]
+    return PathBuf::from(rel);
 }
 
 #[cfg(test)]

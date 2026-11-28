@@ -26,7 +26,20 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.png", "icons/icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "shortDescription": "Faithful transcription of handwritten Tagalog letters",
+    "longDescription": "Scribe imports scanned letters, separates individual correspondence, and transcribes them on this computer with a locally trained handwriting model.",
+    "copyright": "Scribe project",
+    "resources": {
+      "../../third_party/pdfium/pdfium.dll": "pdfium.dll",
+      "../../third_party/pdfium/LICENSE-pdfium.txt": "licenses/LICENSE-pdfium-binaries.txt",
+      "../../third_party/pdfium/licenses/": "licenses/pdfium/",
+      "../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
   }
 }

@@ -22,3 +22,4 @@
 # Python bytecode
 __pycache__/
 *.pyc
+/training/.hf-cache/
