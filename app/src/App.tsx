@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type ImportReport, type LetterView, type Library, type Progress, type ScanPreview, type TeacherSettings } from "./api";
 import { DatasetView } from "./DatasetView";
@@ -7,6 +7,7 @@ import { ImportDialog } from "./ImportDialog";
 import { LocalDialog } from "./LocalDialog";
 import { ModelsView } from "./ModelsView";
 import { StoragePanel } from "./StoragePanel";
+import { BackupPanel } from "./BackupPanel";
 import { PagesView } from "./PagesView";
 import { SettingsView } from "./SettingsView";
 import { TeacherDialog } from "./TeacherDialog";
@@ -49,6 +50,9 @@ export default function App() {
   const [reloadToken, setReloadToken] = useState(0);
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [localFor, setLocalFor] = useState<string[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<Set<string> | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const lastIndex = useRef(0);
 
   const refresh = () => api.library().then(setLib).catch((e) => setError(errorText(e)));
@@ -63,9 +67,36 @@ export default function App() {
 
   const letters = lib?.letters ?? [];
   const visible = useMemo(
-    () => letters.filter((l) => filter === "all" || (filter === "review" ? !l.approved : l.approved)),
-    [letters, filter],
+    () => letters.filter((l) => (filter === "all" || (filter === "review" ? !l.approved : l.approved)) && (!matches || matches.has(l.id))),
+    [letters, filter, matches],
   );
+
+  // Search letter IDs, source file names and transcript text (debounced).
+  useEffect(() => {
+    if (!query.trim()) return setMatches(null);
+    const t = setTimeout(() => api.searchLetters(query).then((ids) => setMatches(new Set(ids))).catch((e) => setError(errorText(e))), 250);
+    return () => clearTimeout(t);
+  }, [query, lib]);
+
+  async function exportLetter(id: string) {
+    const path = await save({
+      title: "Export transcription",
+      defaultPath: `${id}.docx`,
+      filters: [
+        { name: "Word document", extensions: ["docx"] },
+        { name: "PDF", extensions: ["pdf"] },
+        { name: "Plain text", extensions: ["txt"] },
+        { name: "JSON with provenance", extensions: ["json"] },
+      ],
+    });
+    if (!path) return;
+    try {
+      await api.exportLetter(id, path);
+      setNotice(`Exported to ${path}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
   const index = letters.findIndex((l) => l.id === selectedId);
   const letter = index >= 0 ? letters[index] : null;
   if (index >= 0) lastIndex.current = index;
@@ -206,10 +237,20 @@ export default function App() {
         </div>
       )}
 
+      {notice && (
+        <div className="notice" role="status">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label="Dismiss">
+            ✕
+          </button>
+        </div>
+      )}
+
       {view === "settings" ? (
         <main className="editor">
           <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher}>
             <StoragePanel />
+            <BackupPanel user={info.user} />
           </SettingsView>
         </main>
       ) : view === "models" ? (
@@ -223,6 +264,7 @@ export default function App() {
       ) : (
         <div className="body">
           <nav className="sidebar" aria-label="Letters">
+            <input className="search" type="search" placeholder="Search text, file or ID" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search letters" />
             <div className="filters" role="tablist">
               {(["all", "review", "approved"] as const).map((f) => (
                 <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>
@@ -282,6 +324,9 @@ export default function App() {
                     </p>
                   </div>
                   <span className="spacer" />
+                  <button onClick={() => exportLetter(letter.id)} disabled={!letter.transcript} title={letter.transcript ? "DOCX, PDF, TXT or JSON" : "No transcript yet"}>
+                    Export…
+                  </button>
                   <div className="tabs" role="tablist">
                     {(["pages", "transcript"] as const).map((t) => (
                       <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>

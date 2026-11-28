@@ -195,9 +195,27 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // shortcut: an unopenable data root aborts startup with the error; add a recovery dialog in M9.
-            let store = Store::open(Store::default_root())?;
-            scribe_core::training::recover(&store)?;
+            let root = Store::default_root();
+            let store = match Store::open(&root).and_then(|s| scribe_core::training::recover(&s).map(|_| s)) {
+                Ok(s) => s,
+                Err(e) => {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    app.dialog()
+                        .message(format!(
+                            "Scribe cannot open its data folder
+{}
+
+{e}
+
+Nothing was changed. Check that the folder exists and is accessible, or set SCRIBE_DATA to another folder.",
+                            root.display()
+                        ))
+                        .title("Scribe")
+                        .kind(MessageDialogKind::Error)
+                        .show(|_| std::process::exit(1));
+                    return Ok(());
+                }
+            };
             app.manage(AppState {
                 store: Mutex::new(store),
                 last_scan: Mutex::new(None),
@@ -258,7 +276,13 @@ fn main() {
             model_cmds::export_training_run,
             model_cmds::storage_usage,
             model_cmds::clear_cache,
-            model_cmds::test_letter_ids
+            model_cmds::test_letter_ids,
+            model_cmds::export_letter,
+            model_cmds::export_library_csv,
+            model_cmds::search_letters,
+            model_cmds::create_backup,
+            model_cmds::verify_backup,
+            model_cmds::restore_backup
         ])
         .run(tauri::generate_context!())
         .expect("Scribe failed to start");

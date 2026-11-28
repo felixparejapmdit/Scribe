@@ -168,3 +168,51 @@ pub fn clear_cache(state: State<AppState>) -> Cmd<Usage> {
 pub fn test_letter_ids(state: State<AppState>) -> Cmd<Vec<String>> {
     with_store(&state, |s| Ok(models::test_letters(s)?.into_iter().map(|t| t.id).collect()))
 }
+
+// ---- M9: export, search, backup and restore ----
+
+use scribe_core::backup::{self, BackupSummary};
+use scribe_core::{export, library, Store};
+
+/// Format follows the chosen file name: .txt, .json, .docx or .pdf.
+#[tauri::command(async)]
+pub fn export_letter(state: State<AppState>, letter: String, path: String) -> Cmd<()> {
+    with_store(&state, |s| export::export_letter(s, &letter, Path::new(&path)))
+}
+
+#[tauri::command(async)]
+pub fn export_library_csv(state: State<AppState>, path: String) -> Cmd<()> {
+    with_store(&state, |s| export::write_file(Path::new(&path), export::library_csv(s)?.as_bytes()))
+}
+
+#[tauri::command(async)]
+pub fn search_letters(state: State<AppState>, query: String) -> Cmd<Vec<String>> {
+    with_store(&state, |s| library::search(s, &query))
+}
+
+#[tauri::command(async)]
+pub fn create_backup(state: State<AppState>, dest: String, by: String) -> Cmd<BackupSummary> {
+    with_store(&state, |s| backup::create(s, Path::new(&dest), &by))
+}
+
+#[derive(serde::Serialize)]
+pub struct BackupCheck {
+    created_at: String,
+    created_by: String,
+    files: usize,
+}
+
+#[tauri::command(async)]
+pub fn verify_backup(dir: String) -> Cmd<BackupCheck> {
+    let m = backup::verify(Path::new(&dir)).map_err(|e| e.to_string())?;
+    Ok(BackupCheck { created_at: m.created_at, created_by: m.created_by, files: m.files.len() })
+}
+
+/// Restores into a new, empty folder and makes it the data folder from the next start.
+#[tauri::command(async)]
+pub fn restore_backup(dir: String, target: String) -> Cmd<String> {
+    let target = Path::new(&target);
+    drop(backup::restore(Path::new(&dir), target).map_err(|e| e.to_string())?);
+    Store::set_default_root(target).map_err(|e| e.to_string())?;
+    Ok(target.display().to_string())
+}

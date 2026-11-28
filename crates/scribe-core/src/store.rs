@@ -241,6 +241,25 @@ CREATE TABLE training_runs (
 CREATE TRIGGER training_runs_no_delete BEFORE DELETE ON training_runs BEGIN SELECT RAISE(ABORT, 'training history is kept'); END;
 "#;
 
+fn root_config() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Scribe").join("data-root.txt"))
+}
+
+/// A new data folder is readable only by the current Windows account, SYSTEM and Administrators,
+/// instead of inheriting "Users" access from the drive root.
+#[cfg(windows)]
+fn restrict_access(root: &Path) {
+    let (Ok(domain), Ok(user)) = (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) else { return };
+    // Best effort: if icacls fails the folder keeps inherited permissions; the data is still intact.
+    let _ = std::process::Command::new("icacls")
+        .arg(root)
+        .args(["/inheritance:r", "/grant:r", &format!("{domain}\\{user}:(OI)(CI)F"), "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"])
+        .output();
+}
+
+#[cfg(not(windows))]
+fn restrict_access(_root: &Path) {}
+
 /// Where a page's pixels come from.
 #[derive(Debug, Clone)]
 pub struct PageLocation {
@@ -255,17 +274,37 @@ pub struct Store {
 }
 
 impl Store {
-    /// `SCRIBE_DATA` if set, otherwise `C:\ScribeData`.
+    /// `SCRIBE_DATA` if set, else the folder chosen in Settings (`%APPDATA%\Scribe\data-root.txt`),
+    /// else `C:\ScribeData`.
     pub fn default_root() -> PathBuf {
-        std::env::var_os("SCRIBE_DATA")
+        if let Some(p) = std::env::var_os("SCRIBE_DATA") {
+            return p.into();
+        }
+        root_config()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ScribeData"))
     }
 
+    /// Makes `root` the data folder used from the next start (e.g. after restoring a backup).
+    pub fn set_default_root(root: &Path) -> Result<()> {
+        Store::open(root)?; // must be a valid, openable library
+        let file = root_config().ok_or_else(|| Error::Integrity("APPDATA is not set".into()))?;
+        std::fs::create_dir_all(file.parent().expect("parent"))?;
+        std::fs::write(file, root.display().to_string())?;
+        Ok(())
+    }
+
     pub fn open(root: impl Into<PathBuf>) -> Result<Store> {
         let root = root.into();
+        let fresh = !root.exists();
         for dir in ["originals", "cache", "db"] {
             std::fs::create_dir_all(root.join(dir))?;
+        }
+        if fresh {
+            restrict_access(&root);
         }
         let conn = Connection::open(root.join("db").join("scribe.sqlite"))?;
         conn.busy_timeout(Duration::from_secs(5))?;

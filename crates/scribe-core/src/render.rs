@@ -87,14 +87,44 @@ pub fn cached_page(cache_dir: &Path, page_id: &str, loc: &PageLocation, width: u
         return Ok(img.into_rgb8());
     }
     let img = render_page(loc, width)?;
-    // shortcut: cache has no size cap (~30–400 KB per page per width); add eviction with the M9 storage guardrails.
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let tmp = path.with_extension(format!("{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&tmp, encode_jpeg(&img)?)?;
     if std::fs::rename(&tmp, &path).is_err() {
         let _ = std::fs::remove_file(&tmp); // another thread cached it first
     }
+    if SEQ.load(Ordering::Relaxed) % 64 == 63 {
+        trim_cache(cache_dir, CACHE_CAP);
+    }
     Ok(img)
+}
+
+/// Render cache size limit; the oldest renders are removed first (they are rebuilt on demand).
+pub const CACHE_CAP: u64 = 1_500_000_000;
+
+pub fn trim_cache(dir: &Path, cap: u64) {
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            m.is_file().then(|| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= cap {
+        return;
+    }
+    files.sort();
+    for (_, len, path) in files {
+        if total <= cap / 10 * 8 {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
+    }
 }
 
 pub fn encode_jpeg(img: &RgbImage) -> Result<Vec<u8>> {
@@ -106,6 +136,7 @@ pub fn encode_jpeg(img: &RgbImage) -> Result<Vec<u8>> {
 enum Job {
     Sizes { path: PathBuf, reply: mpsc::Sender<Result<Vec<(f32, f32)>>> },
     Render { path: PathBuf, index: u32, width: u32, reply: mpsc::Sender<Result<RgbImage>> },
+    Write { lines: Vec<(String, bool)>, font: PathBuf, reply: mpsc::Sender<Result<Vec<u8>>> },
 }
 
 /// PDFium binds once per process and its handle is not thread-safe, so one worker thread owns it.
@@ -149,6 +180,9 @@ impl PdfEngine {
                         Job::Render { path, index, width, reply } => {
                             let _ = reply.send(render_pdf_page(&pdfium, &path, index, width));
                         }
+                        Job::Write { lines, font, reply } => {
+                            let _ = reply.send(write_text_pdf(&pdfium, &lines, &font));
+                        }
                     }
                 }
             })
@@ -167,6 +201,13 @@ impl PdfEngine {
     pub fn render(&self, path: &Path, index: u32, width: u32) -> Result<RgbImage> {
         let (reply, rx) = mpsc::channel();
         self.send(Job::Render { path: path.to_owned(), index, width, reply })?;
+        rx.recv().map_err(|_| worker_stopped())?
+    }
+
+    /// Creates an A4 text PDF. Each entry is one line; `true` marks a heading. The font is embedded.
+    pub fn text_pdf(&self, lines: Vec<(String, bool)>, font: &Path) -> Result<Vec<u8>> {
+        let (reply, rx) = mpsc::channel();
+        self.send(Job::Write { lines, font: font.to_owned(), reply })?;
         rx.recv().map_err(|_| worker_stopped())?
     }
 
@@ -196,6 +237,43 @@ fn render_pdf_page(pdfium: &Pdfium, path: &Path, index: u32, width: u32) -> Resu
         .set_maximum_height((width * 4) as Pixels);
     let bitmap = page.render_with_config(&config).map_err(pdf_err)?;
     Ok(bitmap.as_image().map_err(pdf_err)?.into_rgb8())
+}
+
+fn write_text_pdf(pdfium: &Pdfium, lines: &[(String, bool)], font: &Path) -> Result<Vec<u8>> {
+    const MARGIN: f32 = 64.0;
+    const SIZE: f32 = 11.0;
+    const LEADING: f32 = 15.5;
+    // shortcut: wraps by character count (~0.5 em per glyph at 11 pt); handwritten lines are short. Measure glyph widths if long prose appears.
+    const WRAP: usize = 88;
+    let mut doc = pdfium.create_new_pdf().map_err(pdf_err)?;
+    let font = doc.fonts_mut().load_true_type_from_file(font, true).map_err(pdf_err)?;
+    let a4 = PdfPagePaperSize::a4();
+    let h = a4.height().value;
+    let mut wrapped: Vec<(String, bool)> = Vec::new();
+    for (text, heading) in lines {
+        let chars: Vec<char> = text.chars().collect();
+        if chars.is_empty() {
+            wrapped.push((String::new(), *heading));
+        }
+        for chunk in chars.chunks(WRAP) {
+            wrapped.push((chunk.iter().collect(), *heading));
+        }
+    }
+    let per_page = ((h - 2.0 * MARGIN) / LEADING) as usize;
+    for chunk in wrapped.chunks(per_page.max(1)) {
+        let mut page = doc.pages_mut().create_page_at_end(a4).map_err(pdf_err)?;
+        for (i, (text, heading)) in chunk.iter().enumerate() {
+            if text.is_empty() {
+                continue;
+            }
+            let y = h - MARGIN - (i as f32 + 1.0) * LEADING;
+            let size = if *heading { SIZE + 1.5 } else { SIZE };
+            page.objects_mut()
+                .create_text_object(PdfPoints::new(MARGIN), PdfPoints::new(y), text, font, PdfPoints::new(size))
+                .map_err(pdf_err)?;
+        }
+    }
+    doc.save_to_bytes().map_err(pdf_err)
 }
 
 /// `SCRIBE_PDFIUM_DIR`, else next to the executable (packaged app), else the dev checkout.

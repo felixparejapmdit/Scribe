@@ -52,6 +52,24 @@ pub struct Library {
     pub undo: Option<String>,
 }
 
+/// Active letters whose ID, source file name or current transcript text contains `query` (case-insensitive).
+pub fn search(store: &Store, query: &str) -> Result<Vec<String>> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let like = format!("%{}%", q.replace('!', "!!").replace('%', "!%").replace('_', "!_"));
+    let mut stmt = store.conn.prepare(
+        "SELECT l.id FROM letters l JOIN letter_versions v ON v.letter_id = l.id AND v.version = l.current_version
+         WHERE l.status = 'active' AND (
+           l.id LIKE ?1 ESCAPE '!'
+           OR EXISTS (SELECT 1 FROM transcripts t WHERE t.letter_id = l.id AND t.letter_version = l.current_version AND t.body LIKE ?1 ESCAPE '!')
+           OR EXISTS (SELECT 1 FROM sources s WHERE s.original_name LIKE ?1 ESCAPE '!' AND instr(v.pages, substr(s.id, 1, 16)) > 0))",
+    )?;
+    let ids = stmt.query_map([like], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
 pub fn library(store: &Store) -> Result<Library> {
     let conn = &store.conn;
     let sources: Vec<SourceView> = conn

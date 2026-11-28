@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type DatasetStatus } from "./api";
 
 export function DatasetView({ user }: { user: string }) {
@@ -43,6 +44,15 @@ export function DatasetView({ user }: { user: string }) {
       )}
       <section className="card">
         <h2>Letters</h2>
+        <button
+          className="float-right"
+          onClick={async () => {
+            const path = await save({ title: "Export library as CSV", defaultPath: "scribe-library.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
+            if (path) api.exportLibraryCsv(path).catch((e) => setError(errorText(e)));
+          }}
+        >
+          Export library CSV…
+        </button>
         <div className="stats">
           {stat("letters", st.letters)}
           {stat("boundaries approved", st.approved)}

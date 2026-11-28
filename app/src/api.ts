@@ -307,6 +307,13 @@ export interface Usage {
   warnings: string[];
 }
 
+export interface BackupSummary {
+  dir: string;
+  files: number;
+  bytes: number;
+  warning: string | null;
+}
+
 export const api = {
   info: () => invoke<{ data_root: string; user: string }>("info"),
   teacherSettings: () => invoke<TeacherSettings>("teacher_settings"),
@@ -360,6 +367,12 @@ export const api = {
   exportTrainingRun: (run: number, by: string) => invoke<ModelsOverview>("export_training_run", { run, by }),
   storageUsage: () => invoke<Usage>("storage_usage"),
   clearCache: () => invoke<Usage>("clear_cache"),
+  exportLetter: (letter: string, path: string) => invoke<void>("export_letter", { letter, path }),
+  exportLibraryCsv: (path: string) => invoke<void>("export_library_csv", { path }),
+  searchLetters: (query: string) => invoke<string[]>("search_letters", { query }),
+  createBackup: (dest: string, by: string) => invoke<BackupSummary>("create_backup", { dest, by }),
+  verifyBackup: (dir: string) => invoke<{ created_at: string; created_by: string; files: number }>("verify_backup", { dir }),
+  restoreBackup: (dir: string, target: string) => invoke<string>("restore_backup", { dir, target }),
 };
 
 // WebView2 on Windows exposes custom protocols as http://<scheme>.localhost.
