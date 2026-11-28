@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { LetterMetaPanel } from "./LetterMetaPanel";
+import { LinesOverlay } from "./LinesOverlay";
 import {
   api,
   errorText,
@@ -49,13 +51,12 @@ interface Props {
   teacherEnabled: boolean;
   onOpenTeacher: () => void;
   onChanged: () => void;
-  /** Extra controls for the page image panel (line layout, added in M4). */
-  renderPageTools?: (pageIndex: number, lineCount: number) => ReactNode;
-  emptyActions?: ReactNode;
+  /** Changes when transcripts were added elsewhere (e.g. a Gemini batch). */
+  reloadToken: number;
 }
 
 /** Side-by-side review: original handwriting on the left, editable transcript on the right. */
-export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, onChanged, renderPageTools, emptyActions }: Props) {
+export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, onChanged, reloadToken }: Props) {
   const [data, setData] = useState<LetterTranscripts | null>(null);
   const [selId, setSelId] = useState<number | null>(null);
   const [compareId, setCompareId] = useState<number | null>(null);
@@ -66,6 +67,9 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [focusedLine, setFocusedLine] = useState<number | null>(null);
+  /** Typing a transcript from scratch (no machine draft). */
+  const [manual, setManual] = useState(false);
 
   const load = (select?: "newest") =>
     api
@@ -79,6 +83,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
 
   useEffect(() => {
     setSelId(null);
+    setManual(false);
     setCompareId(null);
     setPageIdx(0);
     setData(null);
@@ -86,15 +91,21 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [letter.id, letter.version]);
 
+  useEffect(() => {
+    if (reloadToken) load("newest");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadToken]);
+
   const selected = data?.history.find((r) => r.id === selId) ?? null;
   const compare = data?.history.find((r) => r.id === compareId) ?? null;
   useEffect(() => {
-    setDraft(selected ? structuredClone(selected.transcript) : null);
+    if (manual) setDraft({ pages: letter.pages.map((p) => ({ page_id: p.page_id, lines: [{ text: "" }] })) });
+    else setDraft(selected ? structuredClone(selected.transcript) : null);
     setNote("");
-  }, [selected?.id]);
+  }, [selected?.id, manual]);
 
   const changed = useMemo(() => !!(selected && draft && !sameText(selected.transcript, draft)), [selected, draft]);
-  const outdated = selected && selected.letter_version !== letter.version;
+  const outdated = !manual && selected && selected.letter_version !== letter.version;
   const page = letter.pages[Math.min(pageIdx, letter.pages.length - 1)];
   const draftPage = draft?.pages.find((p) => p.page_id === page.page_id);
   const comparePage = compare?.transcript.pages.find((p) => p.page_id === page.page_id);
@@ -102,13 +113,18 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
   const editLines = (fn: (lines: Line[]) => Line[]) =>
     setDraft((d) => d && { pages: d.pages.map((p) => (p.page_id === page.page_id ? { ...p, lines: fn([...p.lines]) } : p)) });
 
-  async function review(status: ReviewStatus) {
-    if (!selected || !draft) return;
+  async function review(status: ReviewStatus | "manual") {
+    if (!draft || (!selected && status !== "manual")) return;
     setBusy(true);
     setError(null);
     try {
       localStorageSet("scribe.reviewer", reviewer);
-      setData(await api.reviewTranscript(letter.id, selected.id, draft, status, reviewer, note || null));
+      setData(
+        status === "manual"
+          ? await api.manualTranscript(letter.id, draft, reviewer)
+          : await api.reviewTranscript(letter.id, selected!.id, draft, status, reviewer, note || null),
+      );
+      setManual(false);
       await load("newest");
       onChanged();
     } catch (e) {
@@ -138,12 +154,17 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
             +
           </button>
         </div>
-        <div className="image-scroll">
-          <div className="image-stack" style={{ width: `${zoom * 100}%` }}>
-            <img src={pageUrl(page, 1600)} alt={`${page.source_name} page ${page.page_number}`} />
-            {renderPageTools?.(pageIdx, draftPage?.lines.length ?? 0)}
-          </div>
-        </div>
+        <LinesOverlay
+          letterId={letter.id}
+          letterVersion={letter.version}
+          pageId={page.page_id}
+          lineCount={draftPage?.lines.length ?? 0}
+          focusedLine={focusedLine}
+          reviewer={reviewer}
+          imageSrc={pageUrl(page, 1600)}
+          imageAlt={`${page.source_name} page ${page.page_number}`}
+          zoom={zoom}
+        />
       </section>
 
       <section className="text-panel" aria-label="Transcript">
@@ -154,7 +175,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
         )}
         {!data ? (
           <p className="muted">Loading…</p>
-        ) : data.history.length === 0 || !selected ? (
+        ) : !manual && (data.history.length === 0 || !selected) ? (
           <div className="empty-transcript">
             <h3>No transcript for this version yet</h3>
             <p className="muted">
@@ -167,10 +188,14 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
               </button>
             )}
             {teacherEnabled && !letter.approved && <p className="muted small">Approve this letter's boundaries before sending it to Gemini.</p>}
-            {emptyActions}
+            <button onClick={() => setManual(true)}>Type it manually</button>
+            <p className="muted small">A manual transcript is typed from the handwriting without any machine draft, which also suits blind test references.</p>
           </div>
         ) : (
           <>
+            {manual ? (
+              <p className="inline-warn">Typing a new transcript from the handwriting. Press Enter for a new line.</p>
+            ) : (
             <div className="revision-bar">
               <label>
                 Revision{" "}
@@ -197,7 +222,8 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                 </select>
               </label>
             </div>
-            {selected.note && <p className="muted small">Note: {selected.note}</p>}
+            )}
+            {selected?.note && !manual && <p className="muted small">Note: {selected.note}</p>}
             {outdated && <p className="inline-warn">The pages changed after this revision was made; it can be read but not reviewed.</p>}
 
             <ol className="tlines">
@@ -212,6 +238,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                         value={l.text}
                         aria-label={`Page ${pageIdx + 1}, line ${i + 1}`}
                         disabled={!!outdated}
+                        onFocus={() => setFocusedLine(i)}
                         onChange={(e) => editLines((ls) => ((ls[i] = { ...ls[i], text: e.target.value }), ls))}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
@@ -267,6 +294,17 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                   Note <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
                 </label>
                 <div className="review-actions">
+                  {manual ? (
+                    <>
+                      <button onClick={() => setManual(false)} disabled={busy}>
+                        Cancel
+                      </button>
+                      <button className="primary" onClick={() => review("manual")} disabled={busy}>
+                        Save transcript
+                      </button>
+                    </>
+                  ) : (
+                    <>
                   <button onClick={() => review("rejected")} disabled={busy}>
                     Reject
                   </button>
@@ -282,12 +320,15 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                       Mark verified
                     </button>
                   )}
+                    </>
+                  )}
                 </div>
                 <p className="muted small">Every review is saved as a new revision. Gemini's original output is never overwritten.</p>
               </div>
             )}
           </>
         )}
+        <LetterMetaPanel letterId={letter.id} reviewer={reviewer} />
         {failedRuns.length > 0 && (
           <details className="runs">
             <summary>{failedRuns.length} failed Gemini request(s)</summary>

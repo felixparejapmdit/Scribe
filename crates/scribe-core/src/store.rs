@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Ordered migrations; index + 1 is the schema version. Never edit a released entry.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
 const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 const SCHEMA_V1: &str = r#"
@@ -150,6 +150,32 @@ CREATE TRIGGER teacher_runs_immutable BEFORE UPDATE ON teacher_runs BEGIN SELECT
 CREATE TRIGGER teacher_runs_no_delete BEFORE DELETE ON teacher_runs BEGIN SELECT RAISE(ABORT, 'teacher runs are immutable'); END;
 CREATE TRIGGER transcripts_immutable BEFORE UPDATE ON transcripts BEGIN SELECT RAISE(ABORT, 'transcripts are immutable'); END;
 CREATE TRIGGER transcripts_no_delete BEFORE DELETE ON transcripts BEGIN SELECT RAISE(ABORT, 'transcripts are immutable'); END;
+"#;
+
+/// M4: human-verified line layouts and immutable dataset snapshots.
+const SCHEMA_V3: &str = r#"
+CREATE TABLE line_layouts (
+  id INTEGER PRIMARY KEY,
+  letter_id TEXT NOT NULL REFERENCES letters(id),
+  letter_version INTEGER NOT NULL,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  bands TEXT NOT NULL,                       -- JSON [[y0, y1], ...] normalized on the rotated+cropped page
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX line_layouts_page ON line_layouts(letter_id, letter_version, page_id, id);
+CREATE TABLE dataset_snapshots (
+  version INTEGER PRIMARY KEY,
+  dir TEXT NOT NULL,
+  manifest_sha256 TEXT NOT NULL,
+  summary TEXT NOT NULL,                     -- JSON dataset::SnapshotSummary
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TRIGGER line_layouts_immutable BEFORE UPDATE ON line_layouts BEGIN SELECT RAISE(ABORT, 'layouts are immutable'); END;
+CREATE TRIGGER line_layouts_no_delete BEFORE DELETE ON line_layouts BEGIN SELECT RAISE(ABORT, 'layouts are immutable'); END;
+CREATE TRIGGER snapshots_immutable BEFORE UPDATE ON dataset_snapshots BEGIN SELECT RAISE(ABORT, 'snapshots are immutable'); END;
+CREATE TRIGGER snapshots_no_delete BEFORE DELETE ON dataset_snapshots BEGIN SELECT RAISE(ABORT, 'snapshots are immutable'); END;
 "#;
 
 /// Where a page's pixels come from.

@@ -224,7 +224,15 @@ fn main() {
             review::teacher_run,
             review::cancel_teacher,
             review::letter_transcripts,
-            review::review_transcript
+            review::review_transcript,
+            review::letter_meta,
+            review::save_letter_meta,
+            review::line_layout,
+            review::detect_lines,
+            review::save_line_layout,
+            review::manual_transcript,
+            review::dataset_status,
+            review::create_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("Scribe failed to start");

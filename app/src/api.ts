@@ -158,6 +158,51 @@ export interface Progress {
   current: string;
 }
 
+export interface LetterMeta {
+  writer_group: string | null;
+  categories: Record<string, string>;
+  training_allowed: boolean;
+  split: string | null;
+}
+
+export type Band = [number, number];
+
+export interface Layout {
+  bands: Band[];
+  source: "auto" | "human";
+  created_by: string | null;
+}
+
+export interface Exclusion {
+  letter_id: string;
+  page_id: string | null;
+  line: number | null;
+  reason: string;
+}
+
+export interface SnapshotSummary {
+  version: number;
+  dir: string;
+  manifest_sha256: string;
+  letters: Record<string, number>;
+  samples: Record<string, number>;
+  duplicates_skipped: number;
+  excluded: Exclusion[];
+  created_at: string;
+}
+
+export interface DatasetStatus {
+  letters: number;
+  approved: number;
+  no_transcript: number;
+  machine_draft_only: number;
+  human_verified: number;
+  rejected_or_ambiguous: number;
+  training_allowed: number;
+  splits: Record<string, number>;
+  snapshots: SnapshotSummary[];
+}
+
 export const api = {
   info: () => invoke<{ data_root: string; user: string }>("info"),
   teacherSettings: () => invoke<TeacherSettings>("teacher_settings"),
@@ -185,6 +230,15 @@ export const api = {
   crop: (letter: string, page: string, crop: Crop | null) => invoke<Library>("crop", { letter, page, crop }),
   approve: (letter: string, approved: boolean) => invoke<Library>("approve", { letter, approved }),
   undo: () => invoke<Library>("undo"),
+  letterMeta: (letter: string) => invoke<LetterMeta>("letter_meta", { letter }),
+  saveLetterMeta: (letter: string, meta: LetterMeta, by: string) => invoke<LetterMeta>("save_letter_meta", { letter, meta, by }),
+  lineLayout: (letter: string, page: string) => invoke<Layout>("line_layout", { letter, page }),
+  detectLines: (letter: string, page: string) => invoke<Band[]>("detect_lines", { letter, page }),
+  saveLineLayout: (letter: string, page: string, bands: Band[], by: string) => invoke<Layout>("save_line_layout", { letter, page, bands, by }),
+  manualTranscript: (letter: string, transcript: Transcript, reviewer: string) =>
+    invoke<LetterTranscripts>("manual_transcript", { letter, transcript, reviewer }),
+  datasetStatus: () => invoke<DatasetStatus>("dataset_status"),
+  createSnapshot: (by: string) => invoke<DatasetStatus>("create_snapshot", { by }),
 };
 
 // WebView2 on Windows exposes custom protocols as http://<scheme>.localhost.

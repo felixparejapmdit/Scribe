@@ -106,3 +106,56 @@ pub fn review_transcript(
     with_store(&state, |s| transcript::review(s, parent, &transcript, &status, &reviewer, note.as_deref()))?;
     letter_transcripts_of(&state, &letter)
 }
+
+// ---- M4: dataset management and human verification ----
+
+use scribe_core::dataset::{self, DatasetStatus, LetterMeta};
+use scribe_core::lines::{self, Band, Layout};
+
+#[tauri::command(async)]
+pub fn letter_meta(state: State<AppState>, letter: String) -> Cmd<LetterMeta> {
+    with_store(&state, |s| dataset::meta(s, &letter))
+}
+
+#[tauri::command(async)]
+pub fn save_letter_meta(state: State<AppState>, letter: String, meta: LetterMeta, by: String) -> Cmd<LetterMeta> {
+    with_store(&state, |s| dataset::set_meta(s, &letter, &meta, &by))
+}
+
+#[tauri::command(async)]
+pub fn line_layout(state: State<AppState>, letter: String, page: String) -> Cmd<Layout> {
+    with_store(&state, |s| lines::layout(s, &letter, &page))
+}
+
+/// Fresh detection, ignoring any saved layout (the reviewer still has to save it).
+#[tauri::command(async)]
+pub fn detect_lines(state: State<AppState>, letter: String, page: String) -> Cmd<Vec<Band>> {
+    with_store(&state, |s| lines::redetect(s, &letter, &page))
+}
+
+#[tauri::command(async)]
+pub fn save_line_layout(state: State<AppState>, letter: String, page: String, bands: Vec<Band>, by: String) -> Cmd<Layout> {
+    with_store(&state, |s| {
+        lines::save_layout(s, &letter, &page, &bands, &by)?;
+        lines::layout(s, &letter, &page)
+    })
+}
+
+#[tauri::command(async)]
+pub fn manual_transcript(state: State<AppState>, letter: String, transcript: Transcript, reviewer: String) -> Cmd<LetterTranscripts> {
+    with_store(&state, |s| transcript::manual(s, &letter, &transcript, &reviewer))?;
+    letter_transcripts_of(&state, &letter)
+}
+
+#[tauri::command(async)]
+pub fn dataset_status(state: State<AppState>) -> Cmd<DatasetStatus> {
+    with_store(&state, |s| dataset::status(s))
+}
+
+#[tauri::command(async)]
+pub fn create_snapshot(state: State<AppState>, by: String) -> Cmd<DatasetStatus> {
+    with_store(&state, |s| {
+        dataset::create_snapshot(s, &by)?;
+        dataset::status(s)
+    })
+}

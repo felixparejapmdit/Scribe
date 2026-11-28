@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type ImportReport, type LetterView, type Library, type Progress, type ScanPreview, type TeacherSettings } from "./api";
+import { DatasetView } from "./DatasetView";
 import { ImportDialog } from "./ImportDialog";
 import { PagesView } from "./PagesView";
 import { SettingsView } from "./SettingsView";
 import { TeacherDialog } from "./TeacherDialog";
 import { TranscriptView } from "./TranscriptView";
 
-type View = "letters" | "settings";
+type View = "letters" | "dataset" | "settings";
 type Tab = "pages" | "transcript";
 type Filter = "all" | "review" | "approved";
 
@@ -42,6 +43,7 @@ export default function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [teacherFor, setTeacherFor] = useState<string[] | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const lastIndex = useRef(0);
 
   const refresh = () => api.library().then(setLib).catch((e) => setError(errorText(e)));
@@ -151,9 +153,9 @@ export default function App() {
           Scribe
         </div>
         <nav className="views" aria-label="Sections">
-          {(["letters", "settings"] as const).map((v) => (
+          {(["letters", "dataset", "settings"] as const).map((v) => (
             <button key={v} className={view === v ? "active" : ""} aria-current={view === v} onClick={() => setView(v)}>
-              {v === "letters" ? "Letters" : "Settings"}
+              {v[0].toUpperCase() + v.slice(1)}
             </button>
           ))}
         </nav>
@@ -196,6 +198,10 @@ export default function App() {
       {view === "settings" ? (
         <main className="editor">
           <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher} />
+        </main>
+      ) : view === "dataset" ? (
+        <main className="editor">
+          <DatasetView user={info.user} />
         </main>
       ) : (
         <div className="body">
@@ -283,6 +289,7 @@ export default function App() {
                     teacherEnabled={!!teacher?.enabled}
                     onOpenTeacher={() => setTeacherFor([letter.id])}
                     onChanged={refresh}
+                    reloadToken={reloadToken}
                   />
                 )}
               </>
@@ -319,7 +326,10 @@ export default function App() {
           user={info.user}
           onClose={(changed) => {
             setTeacherFor(null);
-            if (changed) refresh();
+            if (changed) {
+              refresh();
+              setReloadToken((t) => t + 1);
+            }
           }}
         />
       )}

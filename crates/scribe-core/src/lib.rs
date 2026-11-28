@@ -6,6 +6,7 @@ pub mod edit;
 pub mod error;
 pub mod ingest;
 pub mod library;
+pub mod lines;
 pub mod render;
 pub mod segment;
 pub mod store;

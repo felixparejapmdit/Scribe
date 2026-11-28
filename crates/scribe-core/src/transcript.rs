@@ -140,6 +140,44 @@ pub fn history(store: &Store, letter_id: &str) -> Result<Vec<TranscriptRecord>> 
     rows.map(|r| finish(r?)).collect()
 }
 
+/// A transcript typed by a person from the handwriting (no machine draft). Used for the local-only
+/// route and for blind test references that must not be anchored on Gemini's reading.
+pub fn manual(store: &Store, letter: &str, transcript: &Transcript, reviewer: &str) -> Result<i64> {
+    let (version, pages): (i64, String) = store
+        .conn
+        .query_row(
+            "SELECT l.current_version, v.pages FROM letters l
+             JOIN letter_versions v ON v.letter_id = l.id AND v.version = l.current_version
+             WHERE l.id = ?1 AND l.status = 'active'",
+            [letter],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| request("the letter is no longer active"))?;
+    let pages: Vec<crate::edit::PageRef> = serde_json::from_str(&pages)?;
+    if transcript.pages.iter().map(|p| &p.page_id).ne(pages.iter().map(|p| &p.page_id)) {
+        return Err(request("the transcript must cover the letter's pages in order"));
+    }
+    if reviewer.trim().is_empty() {
+        return Err(request("a reviewer name is required"));
+    }
+    insert(
+        &store.conn,
+        &NewTranscript {
+            letter_id: letter,
+            letter_version: version,
+            origin: "human",
+            teacher_run_id: None,
+            model_id: None,
+            parent_id: None,
+            transcript,
+            review_status: "verified",
+            reviewer: Some(reviewer),
+            note: Some("typed manually"),
+        },
+    )
+}
+
 /// Records a human review of revision `parent_id`.
 /// `verified` = text unchanged; `corrected` = text changed; `rejected` / `ambiguous` = unusable.
 pub fn review(
