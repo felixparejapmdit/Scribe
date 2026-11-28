@@ -30,6 +30,8 @@ export function PagesView({ letter, prev, next, busy, keysBlocked, run }: Props)
     toPrev: (p: PageView) => prev && run(() => api.movePages(letter.id, [p.page_id], prev.id, prev.pages.length)),
     toNext: (p: PageView) => next && run(() => api.movePages(letter.id, [p.page_id], next.id, 0)),
     crop: (p: PageView, c: Crop | null) => run(() => api.crop(letter.id, p.page_id, c)),
+    straighten: (pages: string[] | null) => run(() => api.straighten(letter.id, pages)),
+    nudge: (p: PageView, delta: number) => run(() => api.setSkew(letter.id, p.page_id, Math.max(-15, Math.min(15, p.skew + delta)))),
     reorder: (from: number, to: number) => {
       if (from === to) return;
       const order = letter.pages.map((p) => p.page_id);
@@ -68,6 +70,9 @@ export function PagesView({ letter, prev, next, busy, keysBlocked, run }: Props)
   return (
     <>
       <div className="letter-actions">
+        <button onClick={() => act.straighten(null)} disabled={busy} title="Measure each page's tilt and straighten it (undo with Ctrl+Z)">
+          Straighten pages
+        </button>
         {next && (
           <button onClick={act.mergeNext} disabled={busy} title="Merge with the next letter (M)">
             Merge with next
@@ -120,6 +125,13 @@ export function PagesView({ letter, prev, next, busy, keysBlocked, run }: Props)
               {p.blank && <span className="chip">blank</span>}
               {p.rotation !== 0 && <span className="chip">{p.rotation}°</span>}
               {p.crop && <span className="chip">cropped</span>}
+              {p.tilt_profile.length > 0 && <span className="chip">perspective straightened</span>}
+              {p.skew !== 0 && (
+                <span className="chip">
+                  straightened {p.skew > 0 ? "+" : ""}
+                  {p.skew.toFixed(1)}°
+                </span>
+              )}
             </div>
             <div className="page-actions">
               <button onClick={() => act.rotate(p, -90)} disabled={busy} aria-label="Rotate left" title="Rotate left (Shift+R)">
@@ -130,6 +142,15 @@ export function PagesView({ letter, prev, next, busy, keysBlocked, run }: Props)
               </button>
               <button onClick={() => setCropPage(p)} title="View and crop (Enter)">
                 View / crop
+              </button>
+              <button onClick={() => act.straighten([p.page_id])} disabled={busy} title="Measure this page's tilt and straighten it">
+                Straighten
+              </button>
+              <button onClick={() => act.nudge(p, -0.5)} disabled={busy} aria-label="Tilt 0.5 degrees counter-clockwise" title="Fine adjust: 0.5° counter-clockwise">
+                ↶0.5°
+              </button>
+              <button onClick={() => act.nudge(p, 0.5)} disabled={busy} aria-label="Tilt 0.5 degrees clockwise" title="Fine adjust: 0.5° clockwise">
+                ↷0.5°
               </button>
               {i === 0 && prev && (
                 <button onClick={() => act.toPrev(p)} disabled={busy} title="Move to the end of the previous letter ([)">

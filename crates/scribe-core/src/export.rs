@@ -32,7 +32,8 @@ fn current(store: &Store, letter: &str) -> Result<(i64, Vec<PageRef>)> {
 /// The transcript to export and how to describe it.
 pub fn chosen(store: &Store, letter: &str) -> Result<Option<(TranscriptRecord, String)>> {
     let (version, _) = current(store, letter)?;
-    let history: Vec<TranscriptRecord> = transcript::history(store, letter)?.into_iter().filter(|r| r.letter_version == version).collect();
+    let versions = transcript::same_pages_versions(&store.conn, letter, version)?;
+    let history: Vec<TranscriptRecord> = transcript::history(store, letter)?.into_iter().filter(|r| versions.contains(&r.letter_version)).collect();
     let verified = history.iter().rev().find(|r| r.origin == "human" && (r.review_status == "verified" || r.review_status == "corrected"));
     Ok(match verified {
         Some(r) => Some((r.clone(), format!("{} by {} on {}", r.review_status, r.reviewer.as_deref().unwrap_or("?"), &r.created_at[..10]))),

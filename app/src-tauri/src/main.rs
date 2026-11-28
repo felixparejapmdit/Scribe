@@ -137,6 +137,17 @@ fn crop(state: State<AppState>, letter: String, page: String, crop: Option<Crop>
     edit_then_library(&state, |s| edit::set_crop(s, &letter, &page, crop))
 }
 
+/// Measures and corrects the tilt of the given pages (all when omitted) in one undoable edit.
+#[tauri::command(async)]
+fn straighten(state: State<AppState>, letter: String, pages: Option<Vec<String>>) -> Cmd<Library> {
+    edit_then_library(&state, |s| edit::straighten(s, &letter, pages.as_deref()).map(|_| ()))
+}
+
+#[tauri::command(async)]
+fn set_skew(state: State<AppState>, letter: String, page: String, degrees: f32) -> Cmd<Library> {
+    edit_then_library(&state, |s| edit::set_skew(s, &letter, &page, degrees))
+}
+
 #[tauri::command(async)]
 fn approve(state: State<AppState>, letter: String, approved: bool) -> Cmd<Library> {
     edit_then_library(&state, |s| edit::set_approval(s, &letter, approved))
@@ -151,12 +162,23 @@ fn undo(state: State<AppState>) -> Cmd<Library> {
 /// Only page IDs known to the database are served; no file paths cross this boundary.
 fn render_from_uri(app: &AppHandle, uri: &Uri) -> Result<Vec<u8>, String> {
     let page_id = uri.path().strip_prefix("/page/").ok_or("unknown resource")?;
-    let (mut width, mut rotation, mut crop) = (400u32, 0u16, None);
+    let (mut width, mut rotation, mut skew, mut crop, mut profile) = (400u32, 0u16, 0f32, None, Vec::new());
     for pair in uri.query().unwrap_or("").split('&').filter(|s| !s.is_empty()) {
         let (key, value) = pair.split_once('=').ok_or("malformed query")?;
         match key {
             "w" => width = value.parse().map_err(|_| "bad width")?,
             "rot" => rotation = value.parse().map_err(|_| "bad rotation")?,
+            "skew" => skew = value.parse().map_err(|_| "bad skew")?,
+            "prof" => {
+                for point in value.split(',').filter(|p| !p.is_empty()) {
+                    let (y, a) = point.split_once(':').ok_or("bad profile")?;
+                    let (y, a): (f32, f32) = (y.parse().map_err(|_| "bad profile")?, a.parse().map_err(|_| "bad profile")?);
+                    if !(0.0..=1.0).contains(&y) || a.abs() > scribe_core::deskew::MAX_ANGLE || profile.len() >= 16 {
+                        return Err("bad profile".into());
+                    }
+                    profile.push([y, a]);
+                }
+            }
             "crop" => {
                 let v: Vec<f32> = value.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| "bad crop")?;
                 let [x0, y0, x1, y1] = v[..] else { return Err("crop needs four numbers".into()) };
@@ -167,13 +189,13 @@ fn render_from_uri(app: &AppHandle, uri: &Uri) -> Result<Vec<u8>, String> {
             _ => {}
         }
     }
-    if ![0, 90, 180, 270].contains(&rotation) {
+    if ![0, 90, 180, 270].contains(&rotation) || !skew.is_finite() || skew.abs() > scribe_core::deskew::MAX_ANGLE {
         return Err("bad rotation".into());
     }
     let state = app.state::<AppState>();
     let (loc, cache) = with_store(&state, |s| Ok((s.page_location(page_id)?, s.cache_dir())))?;
     let img = render::cached_page(&cache, page_id, &loc, width).map_err(|e| e.to_string())?;
-    render::encode_jpeg(&render::apply_transform(img, rotation, crop)).map_err(|e| e.to_string())
+    render::encode_jpeg(&render::apply_transform(img, rotation, skew, crop, &profile)).map_err(|e| e.to_string())
 }
 
 fn page_response(app: &AppHandle, uri: &Uri) -> Response<Vec<u8>> {
@@ -243,6 +265,8 @@ Nothing was changed. Check that the folder exists and is accessible, or set SCRI
             reorder,
             rotate,
             crop,
+            straighten,
+            set_skew,
             approve,
             undo,
             review::teacher_settings,

@@ -212,7 +212,7 @@ fn renders_pages_and_transforms() {
     assert!((img.height() as f32 / 400.0 - 842.0 / 595.0).abs() < 0.01);
     assert!(env.store.cache_dir().join(format!("{page}-w400.jpg")).exists());
     assert!(render::cached_page(&env.store.cache_dir(), &page, &loc, 333).is_err());
-    let rotated = apply_transform(img.clone(), 90, None);
+    let rotated = apply_transform(img.clone(), 90, 0.0, None, &[]);
     assert_eq!(rotated.dimensions(), (img.height(), img.width()));
     assert!(env.store.page_location("../../etc").is_err());
 }

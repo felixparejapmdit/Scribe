@@ -215,10 +215,15 @@ pub fn import_file(store: &mut Store, batch: i64, path: &Path) -> Result<Importe
     let stored = store.originals_dir().join(&stored_name);
     let page_ids: Vec<String> = (1..=sizes.len()).map(|n| format!("{}-p{n:04}", &sha[..16])).collect();
     let mut features = Vec::with_capacity(sizes.len());
-    for index in 0..sizes.len() {
+    // Tilted photos and scans are straightened automatically; the angle is an editable page setting.
+    let mut skews = std::collections::HashMap::new();
+    for (index, id) in page_ids.iter().enumerate() {
         let loc = PageLocation { path: stored.clone(), kind, index: index as u32 };
         let img = render::render_page(&loc, FEATURE_WIDTH).map_err(|e| invalid(path, format!("page {} failed to render ({e})", index + 1)))?;
         features.push(segment::page_features(&img));
+        if let Some(fix) = crate::deskew::estimate_profile(&img) {
+            skews.insert(id.clone(), fix);
+        }
     }
     let inputs: Vec<PageInput> = page_ids
         .iter()
@@ -250,7 +255,14 @@ pub fn import_file(store: &mut Store, batch: i64, path: &Path) -> Result<Importe
         )?;
     }
     for p in &proposals {
-        let pages: Vec<PageRef> = p.pages.iter().map(PageRef::new).collect();
+        let pages: Vec<PageRef> = p
+            .pages
+            .iter()
+            .map(|id| match skews.get(id) {
+                Some(f) => PageRef { skew: f.skew, tilt_profile: f.profile.clone(), ..PageRef::new(id) },
+                None => PageRef::new(id),
+            })
+            .collect();
         insert_letter(&tx, "auto", None, &pages, Some(p.confidence), &p.reasons, None)?;
     }
     check_integrity(&tx)?;

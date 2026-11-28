@@ -135,7 +135,7 @@ pub(crate) fn page_in_letter(store: &Store, letter: &str, page_id: &str) -> Resu
     let page = pages.into_iter().find(|p| p.page_id == page_id).ok_or_else(|| request(format!("page {page_id} is not in letter {letter}")))?;
     let loc = store.page_location(page_id)?;
     let img = render::cached_page(&store.cache_dir(), page_id, &loc, LINE_WIDTH)?;
-    Ok((version, page.clone(), render::apply_transform(img, page.rotation, page.crop)))
+    Ok((version, page.clone(), render::apply_transform(img, page.rotation, page.skew, page.crop, &page.tilt_profile)))
 }
 
 /// Saved layout for the letter's current version, or a fresh (unsaved) detection.

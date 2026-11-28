@@ -97,9 +97,10 @@ pub(crate) fn human_reference(store: &Store, letter: &str, version: i64) -> Resu
     let row: Option<(String, String)> = store
         .conn
         .query_row(
-            "SELECT review_status, body FROM transcripts WHERE letter_id = ?1 AND letter_version = ?2 AND origin = 'human'
+            "SELECT review_status, body FROM transcripts WHERE letter_id = ?1 AND origin = 'human'
+               AND letter_version IN (SELECT value FROM json_each(?2))
              ORDER BY id DESC LIMIT 1",
-            params![letter, version],
+            params![letter, crate::transcript::same_pages_json(&store.conn, letter, version)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
@@ -157,8 +158,8 @@ pub fn status(store: &Store) -> Result<DatasetStatus> {
         st.letters += 1;
         st.approved += usize::from(approved == Some(version));
         let any: bool = store.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM transcripts WHERE letter_id = ?1 AND letter_version = ?2)",
-            params![id, version],
+            "SELECT EXISTS(SELECT 1 FROM transcripts WHERE letter_id = ?1 AND letter_version IN (SELECT value FROM json_each(?2)))",
+            params![id, crate::transcript::same_pages_json(&store.conn, &id, version)?],
             |r| r.get(0),
         )?;
         match human_reference(store, &id, version)? {

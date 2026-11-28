@@ -12,12 +12,14 @@ interface Props {
   imageSrc: string;
   imageAlt: string;
   zoom: number;
+  /** Measures and corrects this page's tilt (a new letter version; lines are then re-detected). */
+  onStraighten: () => Promise<void>;
 }
 
 const MIN = 0.004;
 
 /** Line bands over the page image. Detection only proposes; the reviewer adjusts and saves. */
-export function LinesOverlay({ letterId, letterVersion, pageId, lineCount, focusedLine, reviewer, imageSrc, imageAlt, zoom }: Props) {
+export function LinesOverlay({ letterId, letterVersion, pageId, lineCount, focusedLine, reviewer, imageSrc, imageAlt, zoom, onStraighten }: Props) {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [bands, setBands] = useState<Band[]>([]);
   const [sel, setSel] = useState<number | null>(null);
@@ -118,6 +120,9 @@ export function LinesOverlay({ letterId, letterVersion, pageId, lineCount, focus
           {dirty ? "unsaved" : layout?.source === "human" ? `saved by ${layout.created_by}` : "detected, not saved"}
         </span>
         <span className="spacer" />
+        <button onClick={() => onStraighten().catch((e) => setError(errorText(e)))} title="Straighten a tilted page; lines are then detected on the straight page">
+          Straighten
+        </button>
         <button onClick={act.detect} title="Detect lines again">Detect</button>
         <button onClick={act.add}>Add</button>
         <button onClick={act.split} disabled={sel === null}>Split</button>

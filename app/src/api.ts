@@ -11,6 +11,10 @@ export interface Crop {
 export interface PageView {
   page_id: string;
   rotation: number;
+  /** Straightening correction, clockwise degrees (applied after crop). */
+  skew: number;
+  /** Perspective straightening: [relative height, extra degrees] points (empty = plain rotation). */
+  tilt_profile: [number, number][];
   crop: Crop | null;
   source_name: string;
   page_number: number;
@@ -27,8 +31,10 @@ export interface LetterView {
   needs_attention: boolean;
   reasons: string[];
   pages: PageView[];
-  /** [origin, review_status] of the newest transcript for the current version. */
+  /** [origin, review_status] of the newest transcript that applies to the current pages. */
   transcript: [string, string] | null;
+  /** Versions with the same pages; their transcripts still apply. */
+  text_versions: number[];
 }
 
 export interface TeacherConfig {
@@ -340,6 +346,8 @@ export const api = {
   reorder: (letter: string, order: string[]) => invoke<Library>("reorder", { letter, order }),
   rotate: (letter: string, page: string, rotation: number) => invoke<Library>("rotate", { letter, page, rotation }),
   crop: (letter: string, page: string, crop: Crop | null) => invoke<Library>("crop", { letter, page, crop }),
+  straighten: (letter: string, pages: string[] | null) => invoke<Library>("straighten", { letter, pages }),
+  setSkew: (letter: string, page: string, degrees: number) => invoke<Library>("set_skew", { letter, page, degrees }),
   approve: (letter: string, approved: boolean) => invoke<Library>("approve", { letter, approved }),
   undo: () => invoke<Library>("undo"),
   letterMeta: (letter: string) => invoke<LetterMeta>("letter_meta", { letter }),
@@ -379,9 +387,12 @@ export const api = {
 // WebView2 on Windows exposes custom protocols as http://<scheme>.localhost.
 const BASE = navigator.userAgent.includes("Windows") ? "http://scribe.localhost" : "scribe://localhost";
 
-export function pageUrl(p: Pick<PageView, "page_id" | "rotation" | "crop">, width: 200 | 400 | 1000 | 1600, withCrop = true) {
+/** The page as it appears in the letter. `full = false` gives the page before crop and straightening (crop dialog). */
+export function pageUrl(p: Pick<PageView, "page_id" | "rotation" | "crop" | "skew" | "tilt_profile">, width: 200 | 400 | 1000 | 1600, full = true) {
   let url = `${BASE}/page/${p.page_id}?w=${width}&rot=${p.rotation}`;
-  if (withCrop && p.crop) {
+  if (full && p.skew) url += `&skew=${p.skew.toFixed(2)}`;
+  if (full && p.tilt_profile?.length) url += `&prof=${p.tilt_profile.map(([y, a]) => `${y.toFixed(3)}:${a.toFixed(2)}`).join(",")}`;
+  if (full && p.crop) {
     url += `&crop=${[p.crop.x0, p.crop.y0, p.crop.x1, p.crop.y1].map((n) => n.toFixed(4)).join(",")}`;
   }
   return url;

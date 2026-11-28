@@ -213,9 +213,9 @@ fn latest_transcript(store: &Store, letter: &str, version: i64, origin: &str, mo
     let body: Option<String> = store
         .conn
         .query_row(
-            "SELECT body FROM transcripts WHERE letter_id = ?1 AND letter_version = ?2 AND origin = ?3
+            "SELECT body FROM transcripts WHERE letter_id = ?1 AND letter_version IN (SELECT value FROM json_each(?2)) AND origin = ?3
                AND (?4 IS NULL OR model_id = ?4) ORDER BY id DESC LIMIT 1",
-            params![letter, version, origin, model],
+            params![letter, crate::transcript::same_pages_json(&store.conn, letter, version)?, origin, model],
             |r| r.get(0),
         )
         .optional()?;

@@ -35,21 +35,32 @@ impl Crop {
     }
 }
 
-/// Rotation (clockwise degrees) then crop. Non-destructive: applied to renders, never to originals.
-pub fn apply_transform(img: RgbImage, rotation: u16, crop: Option<Crop>) -> RgbImage {
+/// Quarter-turn rotation (clockwise degrees), then crop, then straightening (`skew`, clockwise
+/// degrees). Cropping before straightening keeps a crop valid when the angle changes, and lets
+/// the tilt be measured on the paper alone. Non-destructive: applied to renders, never to originals.
+pub fn apply_transform(img: RgbImage, rotation: u16, skew: f32, crop: Option<Crop>, profile: &[[f32; 2]]) -> RgbImage {
     let img = match rotation {
         90 => imageops::rotate90(&img),
         180 => imageops::rotate180(&img),
         270 => imageops::rotate270(&img),
         _ => img,
     };
-    let Some(c) = crop else { return img };
-    let (w, h) = img.dimensions();
-    let x = (c.x0 * w as f32) as u32;
-    let y = (c.y0 * h as f32) as u32;
-    let cw = (((c.x1 - c.x0) * w as f32) as u32).clamp(1, w - x.min(w - 1));
-    let ch = (((c.y1 - c.y0) * h as f32) as u32).clamp(1, h - y.min(h - 1));
-    imageops::crop_imm(&img, x.min(w - 1), y.min(h - 1), cw, ch).to_image()
+    let img = match crop {
+        None => img,
+        Some(c) => {
+            let (w, h) = img.dimensions();
+            let x = (c.x0 * w as f32) as u32;
+            let y = (c.y0 * h as f32) as u32;
+            let cw = (((c.x1 - c.x0) * w as f32) as u32).clamp(1, w - x.min(w - 1));
+            let ch = (((c.y1 - c.y0) * h as f32) as u32).clamp(1, h - y.min(h - 1));
+            imageops::crop_imm(&img, x.min(w - 1), y.min(h - 1), cw, ch).to_image()
+        }
+    };
+    if skew.abs() >= 0.01 || !profile.is_empty() {
+        crate::deskew::straighten(&img, skew, profile)
+    } else {
+        img
+    }
 }
 
 /// Decodes an image source with dimension and allocation limits.
@@ -303,10 +314,11 @@ mod tests {
     #[test]
     fn rotation_then_crop() {
         let img = RgbImage::from_fn(40, 20, |x, _| image::Rgb([x as u8, 0, 0]));
-        let rotated = apply_transform(img.clone(), 90, None);
+        let rotated = apply_transform(img.clone(), 90, 0.0, None, &[]);
         assert_eq!(rotated.dimensions(), (20, 40));
         let crop = Crop { x0: 0.0, y0: 0.0, x1: 0.5, y1: 0.5 };
-        assert_eq!(apply_transform(img, 0, Some(crop)).dimensions(), (20, 10));
+        assert_eq!(apply_transform(img.clone(), 0, 0.0, Some(crop), &[]).dimensions(), (20, 10));
+        assert!(apply_transform(img, 0, 5.0, None, &[]).height() > 20, "straightening enlarges the canvas");
     }
 
     #[test]

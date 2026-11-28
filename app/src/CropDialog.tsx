@@ -55,7 +55,7 @@ export function CropDialog({ page, onSave, onClose }: Props) {
           <h2 id="crop-title">
             {page.source_name} · page {page.page_number}
           </h2>
-          <p className="muted">Drag across the page to set a crop. The original file is never changed.</p>
+          <p className="muted">Drag across the page to set a crop (shown before straightening). The original file is never changed.</p>
         </header>
         <div className="crop-stage">
           {!loaded && <p className="muted">Rendering page…</p>}

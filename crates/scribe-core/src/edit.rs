@@ -19,11 +19,21 @@ pub struct PageRef {
     pub rotation: u16,
     #[serde(default)]
     pub crop: Option<Crop>,
+    /// Straightening correction in clockwise degrees, applied after `rotation` and before `crop`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skew: f32,
+    /// Perspective straightening: (relative height 0..1, extra degrees) points added to `skew`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tilt_profile: Vec<[f32; 2]>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl PageRef {
     pub fn new(page_id: impl Into<String>) -> PageRef {
-        PageRef { page_id: page_id.into(), rotation: 0, crop: None }
+        PageRef { page_id: page_id.into(), rotation: 0, crop: None, skew: 0.0, tilt_profile: Vec::new() }
     }
 }
 
@@ -339,6 +349,62 @@ pub fn set_crop(store: &mut Store, letter: &str, page_id: &str, crop: Option<Cro
     }
     let detail = json!({ "letter": letter, "page": page_id, "crop": crop });
     update_page(store, "crop", letter, page_id, detail, |p| p.crop = crop)
+}
+
+fn round_angle(degrees: f32) -> f32 {
+    (degrees * 20.0).round() / 20.0
+}
+
+/// Manual straightening: clockwise correction in degrees (0 = none).
+pub fn set_skew(store: &mut Store, letter: &str, page_id: &str, degrees: f32) -> Result<()> {
+    if !degrees.is_finite() || degrees.abs() > crate::deskew::MAX_ANGLE {
+        return Err(request(format!("straightening must be within ±{} degrees", crate::deskew::MAX_ANGLE)));
+    }
+    let degrees = round_angle(degrees);
+    let detail = json!({ "letter": letter, "page": page_id, "skew": degrees });
+    update_page(store, "straighten", letter, page_id, detail, |p| p.skew = degrees)
+}
+
+/// Measures the tilt of the given pages (all pages when `None`) after their quarter-turn rotation
+/// and crop, and applies the corrections in one undoable edit. Returns each changed page and angle.
+pub fn straighten(store: &mut Store, letter: &str, pages: Option<&[String]>) -> Result<Vec<(String, f32)>> {
+    let state = load_state(&store.conn, letter)?.ok_or_else(|| Error::NotFound(format!("letter {letter}")))?;
+    let mut changes = Vec::new();
+    for p in &state.pages {
+        if pages.is_some_and(|only| !only.contains(&p.page_id)) {
+            continue;
+        }
+        let loc = store.page_location(&p.page_id)?;
+        let img = crate::render::cached_page(&store.cache_dir(), &p.page_id, &loc, 1000)?;
+        let unskewed = crate::render::apply_transform(img, p.rotation, 0.0, p.crop, &[]);
+        let fix = crate::deskew::estimate_profile(&unskewed)
+            .unwrap_or(crate::deskew::Straightening { skew: 0.0, profile: Vec::new() });
+        let skew = round_angle(fix.skew);
+        if skew != p.skew || fix.profile != p.tilt_profile {
+            changes.push((p.page_id.clone(), skew, fix.profile));
+        }
+    }
+    if changes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cx = begin(store, "straighten", json!({ "letter": letter, "pages": changes }))?;
+    let mut updated = cx.active(letter)?.pages;
+    for page in &mut updated {
+        if let Some((_, a, profile)) = changes.iter().find(|(id, _, _)| id == &page.page_id) {
+            page.skew = *a;
+            page.tilt_profile = profile.clone();
+        }
+    }
+    cx.set_pages(letter, updated)?;
+    cx.finish()?;
+    // Report one representative angle per page: the rotation, or the mean of the profile.
+    Ok(changes
+        .into_iter()
+        .map(|(id, skew, profile)| {
+            let extra = if profile.is_empty() { 0.0 } else { profile.iter().map(|p| p[1]).sum::<f32>() / profile.len() as f32 };
+            (id, skew + extra)
+        })
+        .collect())
 }
 
 /// Approval binds to the current version, so any later edit invalidates it.

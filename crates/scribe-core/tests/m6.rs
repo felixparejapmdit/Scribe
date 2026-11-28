@@ -160,13 +160,14 @@ fn synthetic_tampered_or_incomplete_candidates_never_pass() {
 #[test]
 fn missing_gemini_baseline_blocks_graduation() {
     let (env, letters) = setup();
-    // Remove the baseline for one letter by giving the student a letter the teacher never saw:
-    // edit letter B so its version changes; its old teacher transcript no longer applies.
+    // Remove the baseline for one letter by changing its pages (a split): the teacher transcript
+    // covered two pages and no longer applies. (Rotation, crop and straightening would not do
+    // this: they change geometry, not text, so earlier transcripts stay valid.)
     let mut store = Store::open(env.store.root()).unwrap();
     let (b, pb) = &letters[1];
-    edit::set_rotation(&mut store, b, &pb[0], 180).unwrap();
+    edit::split(&mut store, b, 1).unwrap();
     edit::set_approval(&mut store, b, true).unwrap();
-    transcript::manual(&store, b, &tr(pb, &[&["Ginoong Santos,"], &["Lubos na gumagalang"]]), "Ana").unwrap();
+    transcript::manual(&store, b, &tr(&pb[..1], &[&["Ginoong Santos,"]]), "Ana").unwrap();
     let pkgs = tempfile::tempdir().unwrap();
     register(&store, pkgs.path(), "m", false);
     student(&env, &letters, "m", true);

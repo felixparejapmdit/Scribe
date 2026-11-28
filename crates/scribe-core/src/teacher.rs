@@ -379,8 +379,9 @@ fn prepare(store: &Store, letter: &str, version: i64, model: &str) -> Result<Opt
     let done: Option<i64> = store
         .conn
         .query_row(
-            "SELECT id FROM teacher_runs WHERE letter_id = ?1 AND letter_version = ?2 AND model = ?3 AND prompt_version = ?4 AND status = 'ok'",
-            params![letter, version, model, PROMPT_VERSION],
+            "SELECT id FROM teacher_runs WHERE letter_id = ?1 AND letter_version IN (SELECT value FROM json_each(?2))
+               AND model = ?3 AND prompt_version = ?4 AND status = 'ok'",
+            params![letter, crate::transcript::same_pages_json(&store.conn, letter, version)?, model, PROMPT_VERSION],
             |r| r.get(0),
         )
         .optional()?;
@@ -399,7 +400,7 @@ fn prepare(store: &Store, letter: &str, version: i64, model: &str) -> Result<Opt
     for p in &eligible.pages {
         let loc = store.page_location(&p.page_id)?;
         let img = render::cached_page(&store.cache_dir(), &p.page_id, &loc, SEND_WIDTH)?;
-        let jpeg = render::encode_jpeg(&render::apply_transform(img, p.rotation, p.crop))?;
+        let jpeg = render::encode_jpeg(&render::apply_transform(img, p.rotation, p.skew, p.crop, &p.tilt_profile))?;
         hasher.update(&jpeg);
         parts.push(json!({ "inlineData": { "mimeType": "image/jpeg", "data": b64.encode(&jpeg) } }));
         page_ids.push(p.page_id.clone());

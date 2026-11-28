@@ -5,6 +5,7 @@ use crate::error::Result;
 use crate::render::Crop;
 use crate::segment::{PageFeatures, REVIEW_THRESHOLD};
 use crate::store::Store;
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -22,6 +23,8 @@ pub struct SourceView {
 pub struct PageView {
     pub page_id: String,
     pub rotation: u16,
+    pub skew: f32,
+    pub tilt_profile: Vec<[f32; 2]>,
     pub crop: Option<Crop>,
     pub source_name: String,
     pub page_number: i64,
@@ -39,8 +42,10 @@ pub struct LetterView {
     pub needs_attention: bool,
     pub reasons: Vec<String>,
     pub pages: Vec<PageView>,
-    /// Latest transcript revision for the current version, e.g. ("teacher", "raw").
+    /// Latest transcript revision that applies to the current pages, e.g. ("teacher", "raw").
     pub transcript: Option<(String, String)>,
+    /// Versions with the same pages as the current one (transcripts of these still apply).
+    pub text_versions: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -117,15 +122,10 @@ pub fn library(store: &Store) -> Result<Library> {
             r.get::<_, String>(7)?,
         ))
     })?;
-    let mut latest: HashMap<(String, i64), (String, String)> = HashMap::new();
     let mut tstmt = conn.prepare(
-        "SELECT letter_id, letter_version, origin, review_status FROM transcripts t
-         WHERE id = (SELECT max(id) FROM transcripts u WHERE u.letter_id = t.letter_id AND u.letter_version = t.letter_version)",
+        "SELECT origin, review_status FROM transcripts WHERE letter_id = ?1
+           AND letter_version IN (SELECT value FROM json_each(?2)) ORDER BY id DESC LIMIT 1",
     )?;
-    for row in tstmt.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?))))? {
-        let (k, v) = row?;
-        latest.insert(k, v);
-    }
     let mut letters = Vec::new();
     for row in rows {
         let (id, origin, split_from, version, approved_version, confidence, reasons, refs) = row?;
@@ -134,12 +134,17 @@ pub fn library(store: &Store) -> Result<Library> {
             .into_iter()
             .map(|p| {
                 let (_, source_name, page_number, blank) = pages.get(&p.page_id).cloned().unwrap_or_default();
-                PageView { page_id: p.page_id, rotation: p.rotation, crop: p.crop, source_name, page_number, blank }
+                PageView { page_id: p.page_id, rotation: p.rotation, skew: p.skew, tilt_profile: p.tilt_profile, crop: p.crop, source_name, page_number, blank }
             })
             .collect();
         let approved = approved_version == Some(version);
+        let text_versions = crate::transcript::same_pages_versions(conn, &id, version)?;
+        let transcript = tstmt
+            .query_row(rusqlite::params![id, serde_json::to_string(&text_versions)?], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
         letters.push(LetterView {
-            transcript: latest.remove(&(id.clone(), version)),
+            transcript,
+            text_versions,
             id,
             origin,
             split_from,

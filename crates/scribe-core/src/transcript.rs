@@ -6,6 +6,33 @@ use crate::store::Store;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+/// Versions of a letter with the same pages in the same order as `version`. Rotation, crop and
+/// straightening change geometry but not the text, so a transcript made for any of these versions
+/// still applies. (Line layouts stay per version because they depend on geometry.)
+pub fn same_pages_versions(conn: &Connection, letter: &str, version: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare("SELECT version, pages FROM letter_versions WHERE letter_id = ?1")?;
+    let rows: Vec<(i64, String)> = stmt.query_map([letter], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let ids = |json: &str| -> Result<Vec<String>> {
+        Ok(serde_json::from_str::<Vec<crate::edit::PageRef>>(json)?.into_iter().map(|p| p.page_id).collect())
+    };
+    let target = match rows.iter().find(|(v, _)| *v == version) {
+        Some((_, p)) => ids(p)?,
+        None => return Ok(vec![version]),
+    };
+    let mut out = Vec::new();
+    for (v, p) in &rows {
+        if ids(p)? == target {
+            out.push(*v);
+        }
+    }
+    Ok(out)
+}
+
+/// The same list as JSON, for `letter_version IN (SELECT value FROM json_each(?))`.
+pub(crate) fn same_pages_json(conn: &Connection, letter: &str, version: i64) -> Result<String> {
+    Ok(serde_json::to_string(&same_pages_versions(conn, letter, version)?)?)
+}
+
 /// Written in place of text that cannot be read. Never used as a training target.
 pub const ILLEGIBLE: &str = "[illegible]";
 
@@ -194,7 +221,7 @@ pub fn review(
         .query_row("SELECT current_version FROM letters WHERE id = ?1 AND status = 'active'", [&parent.letter_id], |r| r.get(0))
         .optional()?
         .ok_or_else(|| request("the letter is no longer active"))?;
-    if parent.letter_version != current {
+    if !same_pages_versions(&store.conn, &parent.letter_id, current)?.contains(&parent.letter_version) {
         return Err(request("the letter's pages changed after this transcript was made; transcribe the current version"));
     }
     if transcript.pages.iter().map(|p| &p.page_id).ne(parent.transcript.pages.iter().map(|p| &p.page_id)) {
@@ -214,7 +241,7 @@ pub fn review(
         &store.conn,
         &NewTranscript {
             letter_id: &parent.letter_id,
-            letter_version: parent.letter_version,
+            letter_version: current,
             origin: "human",
             teacher_run_id: parent.teacher_run_id,
             model_id: parent.model_id.as_deref(),

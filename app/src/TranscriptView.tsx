@@ -78,7 +78,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
       .letterTranscripts(letter.id)
       .then((d) => {
         setData(d);
-        const current = d.history.filter((r) => r.letter_version === letter.version);
+        const current = d.history.filter((r) => letter.text_versions.includes(r.letter_version));
         if (select === "newest" || !current.some((r) => r.id === selId)) setSelId(current.at(-1)?.id ?? null);
       })
       .catch((e) => setError(errorText(e)));
@@ -107,7 +107,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
   }, [selected?.id, manual]);
 
   const changed = useMemo(() => !!(selected && draft && !sameText(selected.transcript, draft)), [selected, draft]);
-  const outdated = !manual && selected && selected.letter_version !== letter.version;
+  const outdated = !manual && selected && !letter.text_versions.includes(selected.letter_version);
   const page = letter.pages[Math.min(pageIdx, letter.pages.length - 1)];
   const draftPage = draft?.pages.find((p) => p.page_id === page.page_id);
   const comparePage = compare?.transcript.pages.find((p) => p.page_id === page.page_id);
@@ -166,6 +166,10 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
           imageSrc={pageUrl(page, 1600)}
           imageAlt={`${page.source_name} page ${page.page_number}`}
           zoom={zoom}
+          onStraighten={async () => {
+            await api.straighten(letter.id, [page.page_id]);
+            onChanged();
+          }}
         />
       </section>
 
@@ -210,7 +214,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                   {data.history.map((r) => (
                     <option key={r.id} value={r.id}>
                       {describe(r)}
-                      {r.letter_version !== letter.version ? " · outdated pages" : ""}
+                      {letter.text_versions.includes(r.letter_version) ? "" : " · outdated pages"}
                     </option>
                   ))}
                 </select>

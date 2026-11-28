@@ -3,6 +3,7 @@
 
 pub mod backup;
 pub mod dataset;
+pub mod deskew;
 pub mod edit;
 pub mod error;
 pub mod export;
