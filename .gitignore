@@ -18,3 +18,7 @@
 .env.*
 /ScribeData/
 /training/.venv/
+
+# Python bytecode
+__pycache__/
+*.pyc
