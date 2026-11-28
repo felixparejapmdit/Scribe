@@ -253,6 +253,7 @@ Nothing was changed. Check that the folder exists and is accessible, or set SCRI
             review::cancel_teacher,
             review::letter_transcripts,
             review::review_transcript,
+            review::check_teacher_connection,
             review::letter_meta,
             review::save_letter_meta,
             review::line_layout,

@@ -4,7 +4,7 @@
 |---|---|---|---|
 | 1 | Existing repository audit and architecture | Read-only findings, resource/license plan and approval | Done 2026-11-28 (owner approved: build fresh, Tauri v2, C:\ScribeData) |
 | 2 | PDF ingestion and correspondence segmentation | Folder import, stable IDs, split/merge/reorder and source integrity | Implemented and tested. Open: boundary accuracy on real letters (needs an owner-labelled sample) |
-| 3 | Gemini reference transcription pipeline | Authorized API smoke test, structured provenance, denial and retry tests | Implemented; denial, retry, provenance and idempotency tested against a mock. **Blocked:** live smoke test needs a paid-tier key, organizational authorization and a terms review |
+| 3 | Gemini reference transcription pipeline | Authorized API smoke test, structured provenance, denial and retry tests | Implemented and tested against a mock. Live: owner stored a key and sent 1 authorized letter twice (2026-11-28); Google answered 503 "high demand" and then timed out, so **no transcript yet**. Key and model ID are valid (no 401/403/404). Retry policy and diagnostics improved; live gate still open |
 | 4 | Dataset management and human verification | Verified aligned samples, immutable versions, grouped splits | Implemented and tested (synthetic). **Blocked:** real verified samples need letters and reviewers |
 | 5 | Pretrained model evaluation and fine-tuning | Measured baselines and reproducible training within budget | Pipeline measured on synthetic data (5.40 GB peak VRAM). **Blocked:** real zero-shot baseline and fine-tuning need verified letters |
 | 6 | Model evaluation and graduation | Independent CER/WER and Gemini comparison, graduation decision | Implemented and tested. **Blocked:** a real graduation decision needs held-out verified letters plus a Gemini baseline |
@@ -85,3 +85,16 @@ All automated tests use synthetic data. No real letter was imported, sent to Gem
 **After the crop fix (rebuilt release, fresh data folder):** the synthetic-trained smoke model transcribed the three sample letters (computer-rendered italic, *not handwriting*) with no invented trailing text, at 2.6–3.0 s per line on CPU. Remaining errors: "Itay"→"Italy", "tayong"→"kayong", "ako ng"→"Ako ñg"; line detection missed one indented signature line.
 
 **Cleanup:** removed the disposable smoke checkpoints, exports and test libraries, plus the rebuildable `target/debug/incremental` cache (10.3 GB). C: free is now 131.9 GB, so the project uses 22.3 GB in total (budget 30 GB development / 50 GB cumulative; reserve 30 GB).
+
+## Live Gemini attempt — 2026-11-28
+
+- **Owner action:** the API key is stored in Windows Credential Manager, cloud transcription is enabled, and one approved 1-page letter was authorized twice.
+- **Run 1:** 3 attempts, each answered `503 UNAVAILABLE: "This model is currently experiencing high demand…"` (gemini-3.8-flash). This confirms the key and model ID are valid.
+- **Run 2:** 3 attempts that each hit the 180-second timeout (about 9 minutes in total). No response, no transcript.
+- **Fixes:**
+  - Retries now honour `Retry-After` and back off exponentially from a 15-second default (4 attempts).
+  - Google's error message is stored and shown.
+  - Each retry wait is reported in the progress dialog.
+  - A text-only **Check connection** test (sends no letter) was added in Settings.
+  - Two new tests; 46 Rust tests pass.
+- **Still open:** a successful live transcription of a real letter, followed by human review.

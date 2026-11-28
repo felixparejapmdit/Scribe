@@ -325,6 +325,7 @@ export const api = {
   teacherRun: (letters: string[], purpose: string, grantedBy: string, includeTest: boolean) =>
     invoke<RunReport>("teacher_run", { letters, purpose, grantedBy, includeTest }),
   cancelTeacher: () => invoke<void>("cancel_teacher"),
+  checkTeacherConnection: (config: TeacherConfig) => invoke<string>("check_teacher_connection", { config }),
   letterTranscripts: (letter: string) => invoke<LetterTranscripts>("letter_transcripts", { letter }),
   reviewTranscript: (letter: string, parent: number, transcript: Transcript, status: ReviewStatus, reviewer: string, note: string | null) =>
     invoke<LetterTranscripts>("review_transcript", { letter, parent, transcript, status, reviewer, note }),

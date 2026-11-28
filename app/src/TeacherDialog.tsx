@@ -73,6 +73,7 @@ export function TeacherDialog({ letters, user, onClose }: Props) {
               <p>
                 Sending {Math.min(progress.done + 1, progress.total)} of {progress.total}…
               </p>
+              {progress.current.includes(":") && <p className="muted small">{progress.current}</p>}
               <progress max={progress.total} value={progress.done} />
             </div>
           ) : (

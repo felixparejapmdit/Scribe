@@ -185,3 +185,35 @@ fn parse_rejects_unexpected_shapes() {
     let prose = json!({ "candidates": [{ "content": { "parts": [{ "text": "Here is the letter: ..." }] } }] }).to_string();
     assert!(teacher::parse_response(&prose, &ids).unwrap_err().contains("schema"));
 }
+
+const OVERLOADED: &str = r#"{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}"#;
+
+#[test]
+fn overload_reports_googles_message_after_all_attempts() {
+    let mut env = env();
+    let letter = approved_letter(&mut env);
+    let (url, seen) = mock_gemini(vec![(503, OVERLOADED.into()), (503, OVERLOADED.into())]);
+    TeacherConfig { base_url: url, backoff_ms: 10, max_attempts: 2, ..TeacherConfig::default() }.save(&env.store).unwrap();
+    teacher::set_enabled(&env.store, true).unwrap();
+    let auth = teacher::authorize(&env.store, std::slice::from_ref(&letter), "reference", "tester", false).unwrap();
+    let notes = Mutex::new(Vec::new());
+    let shared = Mutex::new(env.store);
+    let report = teacher::run_batch(&shared, auth, KEY, &|_, _, msg| notes.lock().unwrap().push(msg.to_owned()), &AtomicBool::new(false)).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert!(report.failed[0].reason.contains("high demand"), "{report:?}");
+    assert!(notes.lock().unwrap().iter().any(|n| n.contains("waiting")), "progress shows the retry wait");
+    let runs = teacher::runs(&shared.into_inner().unwrap(), &letter).unwrap();
+    assert!(runs[0].error.as_deref().unwrap().contains("UNAVAILABLE"));
+}
+
+#[test]
+fn connection_check_sends_no_letter_content() {
+    let ok = serde_json::json!({ "candidates": [{ "content": { "parts": [{ "text": "OK" }] } }] }).to_string();
+    let (url, seen) = mock_gemini(vec![(200, ok), (503, OVERLOADED.into())]);
+    let cfg = TeacherConfig { base_url: url, ..TeacherConfig::default() };
+    assert!(teacher::check_connection(&cfg, KEY).unwrap().contains("\"OK\""));
+    let err = teacher::check_connection(&cfg, KEY).unwrap_err().to_string();
+    assert!(err.contains("503") && err.contains("high demand"), "{err}");
+    let body = &seen.lock().unwrap()[0].body;
+    assert!(!body.contains("inlineData"), "text only");
+}

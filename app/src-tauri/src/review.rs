@@ -159,3 +159,11 @@ pub fn create_snapshot(state: State<AppState>, by: String) -> Cmd<DatasetStatus>
         dataset::status(s)
     })
 }
+
+/// One line of plain text to the configured model (no letter content), to confirm the key,
+/// model ID and service availability before any letter is sent.
+#[tauri::command(async)]
+pub fn check_teacher_connection(config: TeacherConfig) -> Cmd<String> {
+    let key = teacher::api_key().ok_or("no Gemini API key is stored: add one below")?;
+    teacher::check_connection(&config, &key).map_err(|e| e.to_string())
+}

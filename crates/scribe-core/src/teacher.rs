@@ -78,8 +78,9 @@ impl Default for TeacherConfig {
             // Configurable: the provider's model line-up changes; verify with a live smoke test.
             model: "gemini-3.8-flash".into(),
             timeout_secs: 180,
-            max_attempts: 3,
-            backoff_ms: 2000,
+            max_attempts: 4,
+            // Overloaded models (HTTP 503/429) need tens of seconds, not a quick retry.
+            backoff_ms: 15_000,
         }
     }
 }
@@ -101,7 +102,7 @@ impl TeacherConfig {
         format!("{}/v1beta/models/{}:generateContent", self.base_url.trim_end_matches('/'), self.model)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         let local = ["http://127.0.0.1", "http://localhost"].iter().any(|p| self.base_url.starts_with(p));
         if !self.base_url.starts_with("https://") && !local {
             return Err(request("the teacher endpoint must use https"));
@@ -111,8 +112,11 @@ impl TeacherConfig {
         if !model_ok {
             return Err(request("model ID may contain only letters, digits, '-', '.' and '_'"));
         }
-        if self.max_attempts == 0 || self.max_attempts > 5 {
-            return Err(request("max attempts must be between 1 and 5"));
+        if self.max_attempts == 0 || self.max_attempts > 6 {
+            return Err(request("attempts must be between 1 and 6"));
+        }
+        if self.backoff_ms > 300_000 {
+            return Err(request("the first retry wait must be at most 300 seconds"));
         }
         Ok(())
     }
@@ -357,7 +361,8 @@ pub fn run_batch(
                 continue;
             }
         };
-        let outcome = send(&agent, &cfg, api_key, &prepared.body);
+        let notify = |msg: &str| progress(i, letters.len(), &format!("{letter}: {msg}"));
+        let outcome = send(&agent, &cfg, api_key, &prepared.body, &notify);
         let s = lock()?;
         match record(&s, auth_id, &model, &prepared, &outcome, &started)? {
             Ok(()) => report.transcribed.push(letter),
@@ -416,19 +421,38 @@ fn prepare(store: &Store, letter: &str, version: i64, model: &str) -> Result<Opt
     }))
 }
 
-fn send(agent: &ureq::Agent, cfg: &TeacherConfig, key: &str, body: &str) -> Outcome {
+/// Google's own explanation from an error body, e.g. "This model is currently experiencing high demand".
+fn provider_message(raw: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let e = &v["error"];
+    let msg = e["message"].as_str()?;
+    Some(format!("{} {}", e["status"].as_str().unwrap_or(""), msg).trim().to_owned())
+}
+
+fn send(agent: &ureq::Agent, cfg: &TeacherConfig, key: &str, body: &str, notify: &dyn Fn(&str)) -> Outcome {
     let mut out = Outcome { status: None, attempts: 0, raw: None, error: None };
     for attempt in 1..=cfg.max_attempts {
         out = Outcome { status: None, attempts: attempt, raw: None, error: None };
+        if attempt > 1 {
+            notify(&format!("attempt {attempt} of {}", cfg.max_attempts));
+        }
         let result = agent
             .post(&cfg.endpoint())
             .header("x-goog-api-key", key)
             .header("Content-Type", "application/json")
             .send(body);
+        let mut retry_after = 0u64;
         let retryable = match result {
             Ok(mut resp) => {
                 let status = resp.status().as_u16();
                 out.status = Some(status);
+                retry_after = resp
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .unwrap_or(0)
+                    .min(300);
                 match resp.body_mut().with_config().limit(32 << 20).read_to_string() {
                     Ok(text) => out.raw = Some(text),
                     Err(e) => out.error = Some(format!("could not read response: {e}")),
@@ -436,7 +460,11 @@ fn send(agent: &ureq::Agent, cfg: &TeacherConfig, key: &str, body: &str) -> Outc
                 if status == 200 && out.error.is_none() {
                     return out;
                 }
-                out.error.get_or_insert_with(|| format!("HTTP {status}"));
+                let detail = out.raw.as_deref().and_then(provider_message);
+                out.error.get_or_insert_with(|| match detail {
+                    Some(d) => format!("HTTP {status}: {d}"),
+                    None => format!("HTTP {status}"),
+                });
                 matches!(status, 429 | 500 | 502 | 503 | 504)
             }
             Err(e) => {
@@ -447,9 +475,47 @@ fn send(agent: &ureq::Agent, cfg: &TeacherConfig, key: &str, body: &str) -> Outc
         if !retryable || attempt == cfg.max_attempts {
             break;
         }
-        std::thread::sleep(Duration::from_millis(cfg.backoff_ms << (attempt - 1)));
+        // Overload needs real patience: honour Retry-After, otherwise back off exponentially.
+        let wait = Duration::from_secs(retry_after).max(Duration::from_millis(cfg.backoff_ms.saturating_mul(1 << (attempt - 1))));
+        notify(&format!("{}; waiting {} s before retrying", out.error.as_deref().unwrap_or("error"), wait.as_secs()));
+        std::thread::sleep(wait);
     }
     out
+}
+
+/// Sends one line of plain text (no letter content) to confirm the key, model and service are
+/// reachable before any letter is sent. Returns the model's reply and the round-trip time.
+pub fn check_connection(cfg: &TeacherConfig, key: &str) -> Result<String> {
+    cfg.validate()?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(90)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let body = json!({ "contents": [{ "role": "user", "parts": [{ "text": "Reply with the single word OK." }] }] }).to_string();
+    let started = std::time::Instant::now();
+    let mut resp = agent
+        .post(&cfg.endpoint())
+        .header("x-goog-api-key", key)
+        .header("Content-Type", "application/json")
+        .send(&body)
+        .map_err(|e| request(format!("network error: {e}")))?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().map_err(|e| request(format!("could not read response: {e}")))?;
+    let secs = started.elapsed().as_secs_f32();
+    if status != 200 {
+        let detail = provider_message(&text).unwrap_or_default();
+        return Err(request(format!("{} answered HTTP {status} after {secs:.1} s. {detail}", cfg.model)));
+    }
+    let v: serde_json::Value = serde_json::from_str(&text)?;
+    let reply: String = v["candidates"][0]["content"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["thought"].as_bool() != Some(true))
+        .filter_map(|p| p["text"].as_str())
+        .collect();
+    Ok(format!("{} answered in {secs:.1} s: \"{}\"", cfg.model, reply.trim()))
 }
 
 #[derive(Deserialize)]

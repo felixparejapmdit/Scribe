@@ -13,6 +13,7 @@ export function SettingsView({ dataRoot, onTeacherChange, children }: Props) {
   const [config, setConfig] = useState<TeacherConfig | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [key, setKey] = useState("");
+  const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,11 +88,36 @@ export function SettingsView({ dataRoot, onTeacherChange, children }: Props) {
           {field("base_url", "Endpoint base URL")}
           {field("max_attempts", "Attempts per letter", "number")}
           {field("timeout_secs", "Timeout (seconds)", "number")}
+          <label className="field">
+            <span>First retry wait (seconds; doubles each retry, longer if Google asks)</span>
+            <input type="number" min={1} max={300} value={config.backoff_ms / 1000} onChange={(e) => setConfig({ ...config, backoff_ms: Math.round(Number(e.target.value) * 1000) })} />
+          </label>
         </div>
         <p className="muted small mono">{settings.endpoint}</p>
-        <button className="primary" onClick={() => save(() => api.saveTeacherSettings(enabled, config), "Cloud settings saved.")}>
-          Save cloud settings
-        </button>
+        <div className="row">
+          <button className="primary" onClick={() => save(() => api.saveTeacherSettings(enabled, config), "Cloud settings saved.")}>
+            Save cloud settings
+          </button>
+          <button
+            disabled={checking}
+            title="Sends one line of plain text to the model above. No letter is sent."
+            onClick={async () => {
+              setChecking(true);
+              setError(null);
+              setMessage(null);
+              try {
+                setMessage(`Connection works. ${await api.checkTeacherConnection(config)}`);
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setChecking(false);
+              }
+            }}
+          >
+            {checking ? "Checking…" : "Check connection (no letter sent)"}
+          </button>
+        </div>
+        <p className="muted small">If Google reports "high demand" (HTTP 503), wait and try again, or choose another model ID listed in the Gemini documentation.</p>
 
         <h3>API key</h3>
         <p className="muted small">
