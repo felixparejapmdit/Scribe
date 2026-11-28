@@ -51,12 +51,14 @@ interface Props {
   teacherEnabled: boolean;
   onOpenTeacher: () => void;
   onChanged: () => void;
+  /** Offline transcription with the active model, when one exists. */
+  onLocal?: () => void;
   /** Changes when transcripts were added elsewhere (e.g. a Gemini batch). */
   reloadToken: number;
 }
 
 /** Side-by-side review: original handwriting on the left, editable transcript on the right. */
-export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, onChanged, reloadToken }: Props) {
+export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, onLocal, onChanged, reloadToken }: Props) {
   const [data, setData] = useState<LetterTranscripts | null>(null);
   const [selId, setSelId] = useState<number | null>(null);
   const [compareId, setCompareId] = useState<number | null>(null);
@@ -188,6 +190,11 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
               </button>
             )}
             {teacherEnabled && !letter.approved && <p className="muted small">Approve this letter's boundaries before sending it to Gemini.</p>}
+            {onLocal && (
+              <button className="primary" onClick={onLocal}>
+                Transcribe locally
+              </button>
+            )}
             <button onClick={() => setManual(true)}>Type it manually</button>
             <p className="muted small">A manual transcript is typed from the handwriting without any machine draft, which also suits blind test references.</p>
           </div>

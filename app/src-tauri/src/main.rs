@@ -18,6 +18,11 @@ struct AppState {
     last_scan: Mutex<Option<ScanPreview>>,
     cancel_import: AtomicBool,
     cancel_teacher: AtomicBool,
+    cancel_local: AtomicBool,
+    /// Loaded local model, kept between batches.
+    student: Mutex<Option<scribe_core::infer::Student>>,
+    /// The running training process, if any.
+    training: Mutex<Option<(i64, std::process::Child)>>,
 }
 
 type Cmd<T> = Result<T, String>;
@@ -192,11 +197,15 @@ fn main() {
         .setup(|app| {
             // shortcut: an unopenable data root aborts startup with the error; add a recovery dialog in M9.
             let store = Store::open(Store::default_root())?;
+            scribe_core::training::recover(&store)?;
             app.manage(AppState {
                 store: Mutex::new(store),
                 last_scan: Mutex::new(None),
                 cancel_import: AtomicBool::new(false),
                 cancel_teacher: AtomicBool::new(false),
+                cancel_local: AtomicBool::new(false),
+                student: Mutex::new(None),
+                training: Mutex::new(None),
             });
             Ok(())
         })
@@ -240,7 +249,16 @@ fn main() {
             model_cmds::graduate_model,
             model_cmds::approve_model,
             model_cmds::reject_model,
-            model_cmds::rollback_model
+            model_cmds::rollback_model,
+            model_cmds::local_transcribe,
+            model_cmds::cancel_local,
+            model_cmds::training_runs,
+            model_cmds::start_training,
+            model_cmds::cancel_training,
+            model_cmds::export_training_run,
+            model_cmds::storage_usage,
+            model_cmds::clear_cache,
+            model_cmds::test_letter_ids
         ])
         .run(tauri::generate_context!())
         .expect("Scribe failed to start");

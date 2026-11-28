@@ -12,8 +12,10 @@ pub mod metrics;
 pub mod models;
 pub mod render;
 pub mod segment;
+pub mod storage;
 pub mod store;
 pub mod teacher;
+pub mod training;
 pub mod transcript;
 
 pub use error::{Error, Result};

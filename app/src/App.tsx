@@ -4,7 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type ImportReport, type LetterView, type Library, type Progress, type ScanPreview, type TeacherSettings } from "./api";
 import { DatasetView } from "./DatasetView";
 import { ImportDialog } from "./ImportDialog";
+import { LocalDialog } from "./LocalDialog";
 import { ModelsView } from "./ModelsView";
+import { StoragePanel } from "./StoragePanel";
 import { PagesView } from "./PagesView";
 import { SettingsView } from "./SettingsView";
 import { TeacherDialog } from "./TeacherDialog";
@@ -45,12 +47,15 @@ export default function App() {
   const [report, setReport] = useState<ImportReport | null>(null);
   const [teacherFor, setTeacherFor] = useState<string[] | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [activeModel, setActiveModel] = useState<string | null>(null);
+  const [localFor, setLocalFor] = useState<string[] | null>(null);
   const lastIndex = useRef(0);
 
   const refresh = () => api.library().then(setLib).catch((e) => setError(errorText(e)));
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setError(errorText(e)));
     api.teacherSettings().then(setTeacher).catch(() => {});
+    api.modelsOverview().then((o) => setActiveModel(o.active)).catch(() => {});
     refresh();
     const unlisten = listen<Progress>("import-progress", (e) => setProgress(e.payload));
     return () => void unlisten.then((f) => f());
@@ -110,7 +115,7 @@ export default function App() {
     }
   }
 
-  const dialogOpen = !!scan || !!teacherFor;
+  const dialogOpen = !!scan || !!teacherFor || !!localFor;
   const step = (delta: number) => {
     const at = visible.findIndex((l) => l.id === selectedId);
     const target = visible[Math.min(visible.length - 1, Math.max(0, at + delta))];
@@ -172,6 +177,11 @@ export default function App() {
         )}
         {view === "letters" && (
           <>
+            {activeModel && pendingTeacher.length > 0 && (
+              <button onClick={() => setLocalFor(pendingTeacher)} disabled={busy} title={`Offline, with ${activeModel}`}>
+                Transcribe locally ({pendingTeacher.length})
+              </button>
+            )}
             {teacher?.enabled && pendingTeacher.length > 0 && (
               <button onClick={() => setTeacherFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
                 Gemini batch ({pendingTeacher.length})…
@@ -198,11 +208,13 @@ export default function App() {
 
       {view === "settings" ? (
         <main className="editor">
-          <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher} />
+          <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher}>
+            <StoragePanel />
+          </SettingsView>
         </main>
       ) : view === "models" ? (
         <main className="editor">
-          <ModelsView user={info.user} />
+          <ModelsView user={info.user} onActiveChange={setActiveModel} />
         </main>
       ) : view === "dataset" ? (
         <main className="editor">
@@ -293,6 +305,7 @@ export default function App() {
                     user={info.user}
                     teacherEnabled={!!teacher?.enabled}
                     onOpenTeacher={() => setTeacherFor([letter.id])}
+                    onLocal={activeModel ? () => setLocalFor([letter.id]) : undefined}
                     onChanged={refresh}
                     reloadToken={reloadToken}
                   />
@@ -322,6 +335,20 @@ export default function App() {
           onClose={() => {
             setScan(null);
             setReport(null);
+          }}
+        />
+      )}
+      {localFor && (
+        <LocalDialog
+          letters={localFor}
+          model={null}
+          experimental={false}
+          onClose={(changed) => {
+            setLocalFor(null);
+            if (changed) {
+              refresh();
+              setReloadToken((t) => t + 1);
+            }
           }}
         />
       )}

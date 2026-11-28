@@ -262,6 +262,51 @@ export interface ModelsOverview {
   config: GraduationConfig;
 }
 
+export interface InferenceReport {
+  model_id: string;
+  experimental: boolean;
+  transcribed: string[];
+  failed: [string, string][];
+  cancelled: number;
+  pages: number;
+  lines: number;
+  seconds: number;
+}
+
+export interface TrainOptions {
+  epochs: number;
+  batch: number;
+  accum: number;
+  lr: number;
+  train_encoder: boolean;
+  max_steps: number;
+}
+
+export interface TrainingRun {
+  id: number;
+  snapshot_version: number;
+  out_dir: string;
+  log_path: string;
+  options: TrainOptions;
+  status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  exit_code: number | null;
+  model_id: string | null;
+  started_by: string;
+  started_at: string;
+  finished_at: string | null;
+  summary: Record<string, unknown> | null;
+  log_tail: string;
+}
+
+export interface Usage {
+  categories: [string, number][];
+  total: number;
+  budget: number;
+  free: number;
+  reserve: number;
+  warnings: string[];
+}
+
 export const api = {
   info: () => invoke<{ data_root: string; user: string }>("info"),
   teacherSettings: () => invoke<TeacherSettings>("teacher_settings"),
@@ -305,6 +350,16 @@ export const api = {
   approveModel: (id: string, by: string) => invoke<ModelsOverview>("approve_model", { id, by }),
   rejectModel: (id: string, by: string, note: string) => invoke<ModelsOverview>("reject_model", { id, by, note }),
   rollbackModel: (by: string) => invoke<ModelsOverview>("rollback_model", { by }),
+  localTranscribe: (letters: string[], model: string | null, experimental: boolean) =>
+    invoke<InferenceReport>("local_transcribe", { letters, model, experimental }),
+  cancelLocal: () => invoke<void>("cancel_local"),
+  testLetterIds: () => invoke<string[]>("test_letter_ids"),
+  trainingRuns: () => invoke<TrainingRun[]>("training_runs"),
+  startTraining: (snapshot: number, options: TrainOptions, by: string) => invoke<TrainingRun[]>("start_training", { snapshot, options, by }),
+  cancelTraining: () => invoke<TrainingRun[]>("cancel_training"),
+  exportTrainingRun: (run: number, by: string) => invoke<ModelsOverview>("export_training_run", { run, by }),
+  storageUsage: () => invoke<Usage>("storage_usage"),
+  clearCache: () => invoke<Usage>("clear_cache"),
 };
 
 // WebView2 on Windows exposes custom protocols as http://<scheme>.localhost.

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Ordered migrations; index + 1 is the schema version. Never edit a released entry.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5];
 const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 const SCHEMA_V1: &str = r#"
@@ -221,6 +221,24 @@ CREATE TRIGGER evaluations_no_delete BEFORE DELETE ON evaluations BEGIN SELECT R
 CREATE TRIGGER model_events_immutable BEFORE UPDATE ON model_events BEGIN SELECT RAISE(ABORT, 'model history is immutable'); END;
 CREATE TRIGGER model_events_no_delete BEFORE DELETE ON model_events BEGIN SELECT RAISE(ABORT, 'model history is immutable'); END;
 CREATE TRIGGER models_no_delete BEFORE DELETE ON models BEGIN SELECT RAISE(ABORT, 'models are never deleted from the registry'); END;
+"#;
+
+/// M8: separate, logged training runs.
+const SCHEMA_V5: &str = r#"
+CREATE TABLE training_runs (
+  id INTEGER PRIMARY KEY,
+  snapshot_version INTEGER NOT NULL REFERENCES dataset_snapshots(version),
+  out_dir TEXT NOT NULL,
+  log_path TEXT NOT NULL,
+  options TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('running','completed','failed','cancelled','interrupted')),
+  exit_code INTEGER,
+  model_id TEXT REFERENCES models(id),
+  started_by TEXT NOT NULL,
+  started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  finished_at TEXT
+);
+CREATE TRIGGER training_runs_no_delete BEFORE DELETE ON training_runs BEGIN SELECT RAISE(ABORT, 'training history is kept'); END;
 "#;
 
 /// Where a page's pixels come from.

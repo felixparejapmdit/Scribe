@@ -916,3 +916,44 @@ mark.uncertain {
 .checks li.bad {
   color: var(--danger);
 }
+
+/* ---- M8/M9: training, storage ---- */
+.run {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.run summary {
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.log {
+  background: var(--midnight);
+  color: #cbd5e1;
+  font: 12px Consolas, monospace;
+  padding: 8px 10px;
+  border-radius: 6px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.bar {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 6px 0 10px;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--teal);
+}
+select {
+  font: inherit;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

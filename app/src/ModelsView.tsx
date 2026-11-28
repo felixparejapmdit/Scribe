@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { LocalDialog } from "./LocalDialog";
+import { TrainingPanel } from "./TrainingPanel";
 import { api, errorText, type GraduationConfig, type GraduationReport, type ModelsOverview, type Rates, type SideBySide } from "./api";
 
 const pct = (r: Rates | null | undefined, k: "cer" | "wer" | "exact") => (r ? `${(r[k] * 100).toFixed(2)}%` : "—");
@@ -52,16 +54,18 @@ export function ReportView({ report }: { report: GraduationReport }) {
   );
 }
 
-export function ModelsView({ user, children }: { user: string; children?: ReactNode }) {
+export function ModelsView({ user, onActiveChange, children }: { user: string; onActiveChange?: (id: string | null) => void; children?: ReactNode }) {
   const [ov, setOv] = useState<ModelsOverview | null>(null);
   const [cfg, setCfg] = useState<GraduationConfig | null>(null);
   const [by, setBy] = useState(user);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reports, setReports] = useState<Record<string, GraduationReport>>({});
+  const [localJob, setLocalJob] = useState<{ letters: string[]; model: string; experimental: boolean } | null>(null);
 
   const apply = (o: ModelsOverview) => {
     setOv(o);
+    onActiveChange?.(o.active);
     setCfg(o.config);
   };
   useEffect(() => {
@@ -125,6 +129,8 @@ export function ModelsView({ user, children }: { user: string; children?: ReactN
         {children}
       </section>
 
+      <TrainingPanel by={by} onRegistered={apply} />
+
       {ov.models.map((m) => {
         const report = reports[m.id] ?? m.latest_report;
         const val = (m.training as { best_val_cer_strict?: number }).best_val_cer_strict;
@@ -142,6 +148,17 @@ export function ModelsView({ user, children }: { user: string; children?: ReactN
             </p>
             {report ? <ReportView report={report} /> : <p className="muted">Not evaluated yet. Transcribe the test letters with this model first.</p>}
             <div className="row">
+              <button
+                disabled={!!busy || m.status === "rejected"}
+                title="Graduation compares this model's transcriptions of the held-out test letters"
+                onClick={() =>
+                  act("test-ids", api.testLetterIds, (ids) =>
+                    ids.length ? setLocalJob({ letters: ids, model: m.id, experimental: !m.active }) : setError("No verified test letters yet."),
+                  )
+                }
+              >
+                Transcribe test letters
+              </button>
               <button disabled={!!busy} onClick={() => act(`grad-${m.id}`, () => api.graduateModel(m.id, by), (r) => setReports({ ...reports, [m.id]: r }))}>
                 {busy === `grad-${m.id}` ? "Evaluating…" : "Run graduation evaluation"}
               </button>
@@ -162,6 +179,8 @@ export function ModelsView({ user, children }: { user: string; children?: ReactN
           </section>
         );
       })}
+
+      {localJob && <LocalDialog {...localJob} onClose={() => setLocalJob(null)} />}
 
       <section className="card">
         <h2>Graduation criteria</h2>

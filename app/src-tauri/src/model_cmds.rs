@@ -56,3 +56,115 @@ pub fn rollback_model(state: State<AppState>, by: String) -> Cmd<ModelsOverview>
     with_store(&state, |s| models::rollback(s, &by).map(|_| ()))?;
     overview(&state)
 }
+
+// ---- M7: local transcription ----
+
+use scribe_core::infer::{self, InferenceReport};
+use scribe_core::storage::{self, Usage};
+use scribe_core::training::{self, TrainOptions, TrainingRun};
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Emitter, Manager};
+
+#[derive(Clone, serde::Serialize)]
+struct LocalProgress {
+    done: usize,
+    total: usize,
+    current: String,
+}
+
+/// Transcribes letters with the active model, or with a chosen candidate in experimental mode.
+#[tauri::command(async)]
+pub fn local_transcribe(
+    app: AppHandle,
+    state: State<AppState>,
+    letters: Vec<String>,
+    model: Option<String>,
+    experimental: bool,
+) -> Cmd<InferenceReport> {
+    let id = match model {
+        Some(m) => m,
+        None => with_store(&state, |s| models::active(s))?.ok_or("no active model: approve a graduated model, or choose a candidate in experimental mode")?,
+    };
+    let mut cached = state.student.lock().map_err(|_| "model lock poisoned")?;
+    if cached.as_ref().map(|s| s.id.as_str()) != Some(id.as_str()) {
+        *cached = None; // free the previous model before loading the next
+        *cached = Some(with_store(&state, |s| infer::load_model(s, &id))?);
+    }
+    state.cancel_local.store(false, Ordering::SeqCst);
+    let progress = |done: usize, total: usize, current: &str| {
+        let _ = app.emit("local-progress", LocalProgress { done, total, current: current.to_owned() });
+    };
+    let student = cached.as_mut().expect("loaded above");
+    infer::transcribe(&state.store, student, &letters, experimental, &progress, &state.cancel_local).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn cancel_local(state: State<AppState>) {
+    state.cancel_local.store(true, Ordering::SeqCst);
+}
+
+// ---- M8: controlled retraining ----
+
+#[tauri::command(async)]
+pub fn training_runs(state: State<AppState>) -> Cmd<Vec<TrainingRun>> {
+    with_store(&state, |s| training::list(s))
+}
+
+/// Starts a separate training process; a background thread records how it ends.
+#[tauri::command(async)]
+pub fn start_training(app: AppHandle, state: State<AppState>, snapshot: i64, options: TrainOptions, by: String) -> Cmd<Vec<TrainingRun>> {
+    let (id, child) = with_store(&state, |s| training::start(s, snapshot, &options, &by))?;
+    *state.training.lock().map_err(|_| "training lock poisoned")? = Some((id, child));
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let state = app.state::<AppState>();
+        let Ok(mut slot) = state.training.lock() else { return };
+        let Some((run, child)) = slot.as_mut() else { return };
+        if let Ok(Some(status)) = child.try_wait() {
+            let run = *run;
+            *slot = None;
+            drop(slot);
+            let _ = with_store(&state, |s| training::finish(s, run, status.code(), false));
+            let _ = app.emit("training-finished", run);
+            return;
+        }
+    });
+    with_store(&state, |s| training::list(s))
+}
+
+#[tauri::command(async)]
+pub fn cancel_training(state: State<AppState>) -> Cmd<Vec<TrainingRun>> {
+    if let Some((run, mut child)) = state.training.lock().map_err(|_| "training lock poisoned")?.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+        with_store(&state, |s| training::finish(s, run, None, true))?;
+    }
+    with_store(&state, |s| training::list(s))
+}
+
+#[tauri::command(async)]
+pub fn export_training_run(state: State<AppState>, run: i64, by: String) -> Cmd<ModelsOverview> {
+    with_store(&state, |s| training::export_and_register(s, run, &by).map(|_| ()))?;
+    overview(&state)
+}
+
+// ---- M9: storage ----
+
+#[tauri::command(async)]
+pub fn storage_usage(state: State<AppState>) -> Cmd<Usage> {
+    with_store(&state, |s| storage::usage(s))
+}
+
+#[tauri::command(async)]
+pub fn clear_cache(state: State<AppState>) -> Cmd<Usage> {
+    with_store(&state, |s| {
+        storage::clear_cache(s)?;
+        storage::usage(s)
+    })
+}
+
+/// Held-out test letters with verified references (what a candidate must transcribe before graduation).
+#[tauri::command(async)]
+pub fn test_letter_ids(state: State<AppState>) -> Cmd<Vec<String>> {
+    with_store(&state, |s| Ok(models::test_letters(s)?.into_iter().map(|t| t.id).collect()))
+}
