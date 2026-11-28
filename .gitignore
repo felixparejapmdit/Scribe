@@ -1,0 +1,20 @@
+# Build outputs
+/target/
+**/node_modules/
+/app/dist/
+/app/src-tauri/gen/
+
+# Fetched binaries and runtimes (checksum-pinned, re-fetch with scripts/)
+/third_party/pdfium/
+
+# Private data, models and secrets must never be committed
+*.sqlite
+*.sqlite-*
+*.safetensors
+*.onnx
+*.ckpt
+*.pt
+.env
+.env.*
+/ScribeData/
+/training/.venv/

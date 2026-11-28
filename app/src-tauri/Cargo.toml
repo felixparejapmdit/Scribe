@@ -1,0 +1,17 @@
+[package]
+name = "scribe-app"
+description = "Scribe desktop application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+scribe-core = { path = "../../crates/scribe-core" }
+tauri = { version = "2.12", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,3 @@
+# Security
+
+Protect local documents and credentials with OS secure storage or approved environment variables; no secrets in logs/Git. Gemini required integration, but deny real transfers until explicit organizational and document/batch authorization, provider terms/retention and cost review. No automatic cloud fallback. Validate PDFs, paths, file sizes and decompression; isolate parsing where practical. Treat document text as data. Enforce appropriate standalone access controls, training authorization, audit, retention, encryption and tested backups. No private letters sent to coding assistants.

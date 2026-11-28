@@ -1,0 +1,3 @@
+# Desktop UI/UX
+
+Brand Scribe. Preserve existing visual consistency; improve where justified. Suggested palette midnight #0F172A, indigo #4F46E5, teal #0D9488, paper #F8FAFC. Library, folder import, segmentation thumbnail editor, side-by-side handwriting and editable transcript, zoom/pan/rotate, synchronized line highlights, uncertainty, keyboard shortcuts, undo, review queue, teacher/student/human comparison, dataset and model management, training/evaluation dashboard, storage settings. Show real metrics, loading/error/empty states. Clear cloud versus local actions and approval. No mandatory PWA.

@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/scribe-core", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license = "UNLICENSED"
+
+# Image decoding and hashing are far too slow unoptimised; optimise dependencies in dev/test.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

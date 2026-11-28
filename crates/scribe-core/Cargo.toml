@@ -1,0 +1,20 @@
+[package]
+name = "scribe-core"
+description = "Scribe domain library: ingestion, storage, rendering, segmentation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# Pinned exactly: the pdfium_8125 API must match third_party/pdfium (scripts/fetch-pdfium.ps1).
+pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdfium_8125", "image_025", "thread_safe"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,7 @@
+# Claude Code kickoff
+
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications. Preserve the existing Rust application; audit before selecting frameworks.
+
+Act as principal Rust architect, ML engineer, computer vision specialist, UI/UX designer and QA engineer. Read all supplied documentation. Build Scribe according to the owner directive, not the previous web/PWA plan. First inspect the existing Rust repository, framework, UI, build, PDF handling, persistence and AI components. Do not assume they exist or rewrite them.
+
+Perform milestone 1 audit only: report existing architecture and reusable functionality, missing modules, proposed desktop architecture, Gemini teacher workflow and privacy gates, local student model candidates, PDF correspondence segmentation, dataset verification, Python training, Rust inference/ONNX feasibility, dependency/license compatibility, GPU/RAM/disk inventory and peak storage estimates, risks and ten-milestone roadmap. Propose updates to PROJECT_PLAN.md and ARCHITECTURE.md (write only after approval). Respect 8 GB VRAM, 160 GB reported free space, 30/50 GB budgets and 30 GB headroom. Do not install dependencies, download models, send documents, train, modify code or proceed until owner approval. At each later milestone run tests, report regressions and evidence, update TASKS.md and wait for approval. Never claim untested accuracy or completion.

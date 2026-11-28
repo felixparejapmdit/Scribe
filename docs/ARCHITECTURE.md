@@ -1,0 +1,60 @@
+# Desktop architecture
+
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications. Milestone 1 found no existing Rust application, so Scribe is built fresh (see PROJECT_PLAN.md).
+
+Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF handling and (from M7) inference. The React UI talks to it only through typed Tauri commands and a read-only `scribe://` image protocol. There is no HTTP server. Ordinary operation is offline; only explicitly authorized teacher requests (M3) use the network.
+
+## Repository layout
+
+```
+Cargo.toml                 workspace
+crates/scribe-core/        domain library, no UI dependency, fully unit-tested
+  src/store.rs             data root layout, SQLite schema and migrations
+  src/ingest.rs            folder scan preview, validation, hashing, original copy, import
+  src/render.rs            PDFium/image page rendering, thumbnail cache
+  src/segment.rs           page features and letter-boundary proposals
+  src/edit.rs              revisioned segmentation edits, approval, undo
+app/                       Vite + React + TypeScript UI
+app/src-tauri/             Tauri shell: commands, scribe:// protocol
+third_party/pdfium/        fetched PDFium DLL (checksum-pinned, not committed)
+training/                  Python training CLI (from M5, separate venv)
+```
+
+Planned modules (ingestion, segmentation, document library, teacher adapter, review, dataset registry, local inference, job manager, model registry, export, backup) are added to `scribe-core` at their milestones and split into separate crates only if compile times or dependency weight justify it. The Python training CLI exchanges versioned manifests and checksummed artifacts with Rust, never arbitrary commands.
+
+## Data root (`C:\ScribeData`, override `SCRIBE_DATA`)
+
+```
+originals/   <sha256>.<ext>, read-only copies, never modified or auto-deleted
+cache/       thumbnails and renders; disposable
+db/          scribe.sqlite (WAL)
+datasets/ models/ checkpoints/ logs/ backups/   (later milestones)
+```
+
+## Identifiers
+
+| Entity | ID | Stability |
+|---|---|---|
+| Source file | full SHA-256 of the original bytes | Content-derived; duplicate imports are rejected |
+| Page | `<first 16 hex of sha256>-p<0001>` | Deterministic from source and page order |
+| Letter | `L-<first page id>` (suffix `-r<n>` if reused) | Assigned once at creation, never changed by later edits |
+
+## Segmentation model
+
+- A letter has immutable, numbered versions. Each version is an ordered list of `{page_id, rotation, crop}`.
+- Edits (split, merge, move pages, reorder, rotate, crop) create new versions or new letters and record lineage (`split_from`, `merged_into`). Nothing is deleted.
+- Every edit is logged with the before and after state of each affected letter. Undo applies the before state as a new version.
+- Approval stores the approved version number. Any edit creates a new version and so invalidates approval automatically.
+- Invariant: every imported page belongs to exactly one active letter.
+- Automatic proposals use image-only signals (blank pages, page-size change, paper tone, ink tone). Each boundary decision records its score and reasons. Every proposed letter starts unapproved; low-confidence letters are flagged for priority review. Proposals are signals, not proof.
+
+## Persistence and concurrency
+
+SQLite in WAL mode on a single workstation. Large binaries stay outside the database and are referenced by hash. SQLite must not be placed on a network share; a shared 6–20 user deployment needs a separate design, to be decided by M9.
+
+## Security boundaries
+
+- Only page IDs, never file paths, cross the `scribe://` protocol; IDs are validated against the database.
+- Imports validate magic bytes, file size, page count and image dimensions before copying. Original files are only read.
+- PDFium runs in-process (isolation planned for M9).
+- Credentials (M3) live in Windows Credential Manager or an environment variable, never in logs or Git.
