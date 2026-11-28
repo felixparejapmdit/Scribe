@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use tauri::http::{Response, StatusCode, Uri};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod model_cmds;
 mod review;
 
 struct AppState {
@@ -232,7 +233,14 @@ fn main() {
             review::save_line_layout,
             review::manual_transcript,
             review::dataset_status,
-            review::create_snapshot
+            review::create_snapshot,
+            model_cmds::models_overview,
+            model_cmds::register_model,
+            model_cmds::save_graduation_config,
+            model_cmds::graduate_model,
+            model_cmds::approve_model,
+            model_cmds::reject_model,
+            model_cmds::rollback_model
         ])
         .run(tauri::generate_context!())
         .expect("Scribe failed to start");

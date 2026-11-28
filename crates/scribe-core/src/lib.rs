@@ -4,9 +4,12 @@
 pub mod dataset;
 pub mod edit;
 pub mod error;
+pub mod infer;
 pub mod ingest;
 pub mod library;
 pub mod lines;
+pub mod metrics;
+pub mod models;
 pub mod render;
 pub mod segment;
 pub mod store;

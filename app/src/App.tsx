@@ -4,12 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type ImportReport, type LetterView, type Library, type Progress, type ScanPreview, type TeacherSettings } from "./api";
 import { DatasetView } from "./DatasetView";
 import { ImportDialog } from "./ImportDialog";
+import { ModelsView } from "./ModelsView";
 import { PagesView } from "./PagesView";
 import { SettingsView } from "./SettingsView";
 import { TeacherDialog } from "./TeacherDialog";
 import { TranscriptView } from "./TranscriptView";
 
-type View = "letters" | "dataset" | "settings";
+type View = "letters" | "dataset" | "models" | "settings";
 type Tab = "pages" | "transcript";
 type Filter = "all" | "review" | "approved";
 
@@ -153,7 +154,7 @@ export default function App() {
           Scribe
         </div>
         <nav className="views" aria-label="Sections">
-          {(["letters", "dataset", "settings"] as const).map((v) => (
+          {(["letters", "dataset", "models", "settings"] as const).map((v) => (
             <button key={v} className={view === v ? "active" : ""} aria-current={view === v} onClick={() => setView(v)}>
               {v[0].toUpperCase() + v.slice(1)}
             </button>
@@ -198,6 +199,10 @@ export default function App() {
       {view === "settings" ? (
         <main className="editor">
           <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher} />
+        </main>
+      ) : view === "models" ? (
+        <main className="editor">
+          <ModelsView user={info.user} />
         </main>
       ) : view === "dataset" ? (
         <main className="editor">

@@ -203,6 +203,65 @@ export interface DatasetStatus {
   snapshots: SnapshotSummary[];
 }
 
+export interface Rates {
+  cer: number;
+  wer: number;
+  exact: number;
+  n: number;
+}
+
+export interface SideBySide {
+  student: Rates | null;
+  teacher: Rates | null;
+  previous: Rates | null;
+}
+
+export interface GraduationConfig {
+  max_cer: number;
+  max_wer: number;
+  require_teacher_baseline: boolean;
+  teacher_margin: number;
+  max_category_regression: number;
+  min_test_letters: number;
+  min_test_lines: number;
+}
+
+export interface GraduationReport {
+  model_id: string;
+  previous_model: string | null;
+  normalization: string;
+  config: GraduationConfig;
+  test_letters: number;
+  test_lines: number;
+  strict: SideBySide;
+  normalized: SideBySide;
+  teacher_coverage: [number, number];
+  by_letter: [string, number | null, number | null][];
+  by_category: Record<string, SideBySide>;
+  synthetic_data: boolean;
+  checks: { name: string; passed: boolean; detail: string }[];
+  passed: boolean;
+  created_at: string;
+}
+
+export interface ModelSummary {
+  id: string;
+  status: "candidate" | "approved" | "rejected";
+  active: boolean;
+  synthetic_data: boolean;
+  base: string;
+  snapshot_sha256: string;
+  registered_at: string;
+  training: Record<string, unknown>;
+  latest_report: GraduationReport | null;
+}
+
+export interface ModelsOverview {
+  models: ModelSummary[];
+  active: string | null;
+  config: GraduationConfig;
+}
+
 export const api = {
   info: () => invoke<{ data_root: string; user: string }>("info"),
   teacherSettings: () => invoke<TeacherSettings>("teacher_settings"),
@@ -239,6 +298,13 @@ export const api = {
     invoke<LetterTranscripts>("manual_transcript", { letter, transcript, reviewer }),
   datasetStatus: () => invoke<DatasetStatus>("dataset_status"),
   createSnapshot: (by: string) => invoke<DatasetStatus>("create_snapshot", { by }),
+  modelsOverview: () => invoke<ModelsOverview>("models_overview"),
+  registerModel: (dir: string, by: string) => invoke<ModelsOverview>("register_model", { dir, by }),
+  saveGraduationConfig: (config: GraduationConfig) => invoke<ModelsOverview>("save_graduation_config", { config }),
+  graduateModel: (id: string, by: string) => invoke<GraduationReport>("graduate_model", { id, by }),
+  approveModel: (id: string, by: string) => invoke<ModelsOverview>("approve_model", { id, by }),
+  rejectModel: (id: string, by: string, note: string) => invoke<ModelsOverview>("reject_model", { id, by, note }),
+  rollbackModel: (by: string) => invoke<ModelsOverview>("rollback_model", { by }),
 };
 
 // WebView2 on Windows exposes custom protocols as http://<scheme>.localhost.

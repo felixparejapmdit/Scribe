@@ -93,7 +93,7 @@ pub fn set_meta(store: &Store, letter: &str, m: &LetterMeta, by: &str) -> Result
 }
 
 /// Latest human verdict for the letter's current version.
-fn human_reference(store: &Store, letter: &str, version: i64) -> Result<Option<(String, Transcript)>> {
+pub(crate) fn human_reference(store: &Store, letter: &str, version: i64) -> Result<Option<(String, Transcript)>> {
     let row: Option<(String, String)> = store
         .conn
         .query_row(

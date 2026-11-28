@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Ordered migrations; index + 1 is the schema version. Never edit a released entry.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
 const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 const SCHEMA_V1: &str = r#"
@@ -176,6 +176,51 @@ CREATE TRIGGER line_layouts_immutable BEFORE UPDATE ON line_layouts BEGIN SELECT
 CREATE TRIGGER line_layouts_no_delete BEFORE DELETE ON line_layouts BEGIN SELECT RAISE(ABORT, 'layouts are immutable'); END;
 CREATE TRIGGER snapshots_immutable BEFORE UPDATE ON dataset_snapshots BEGIN SELECT RAISE(ABORT, 'snapshots are immutable'); END;
 CREATE TRIGGER snapshots_no_delete BEFORE DELETE ON dataset_snapshots BEGIN SELECT RAISE(ABORT, 'snapshots are immutable'); END;
+"#;
+
+/// M6-M8: student model registry, graduation evaluations, activation history, inference runs.
+const SCHEMA_V4: &str = r#"
+CREATE TABLE models (
+  id TEXT PRIMARY KEY,
+  dir TEXT NOT NULL,                         -- under models/, files never modified after registration
+  package TEXT NOT NULL,                     -- JSON models::ModelPackage (provenance, file hashes)
+  status TEXT NOT NULL CHECK (status IN ('candidate','approved','rejected')),
+  registered_by TEXT NOT NULL,
+  registered_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE evaluations (
+  id INTEGER PRIMARY KEY,
+  model_id TEXT NOT NULL REFERENCES models(id),
+  passed INTEGER NOT NULL,
+  report TEXT NOT NULL,                      -- JSON models::GraduationReport
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE model_events (
+  id INTEGER PRIMARY KEY,
+  model_id TEXT REFERENCES models(id),       -- NULL for "no active model"
+  event TEXT NOT NULL CHECK (event IN ('registered','approved','rejected','activated','rolled_back')),
+  by TEXT NOT NULL,
+  note TEXT,
+  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE inference_runs (
+  id INTEGER PRIMARY KEY,
+  model_id TEXT NOT NULL REFERENCES models(id),
+  letters INTEGER NOT NULL,
+  pages INTEGER NOT NULL,
+  lines INTEGER NOT NULL,
+  seconds REAL NOT NULL,
+  peak_memory_mb REAL,
+  device TEXT NOT NULL,
+  experimental INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TRIGGER evaluations_immutable BEFORE UPDATE ON evaluations BEGIN SELECT RAISE(ABORT, 'evaluations are immutable'); END;
+CREATE TRIGGER evaluations_no_delete BEFORE DELETE ON evaluations BEGIN SELECT RAISE(ABORT, 'evaluations are immutable'); END;
+CREATE TRIGGER model_events_immutable BEFORE UPDATE ON model_events BEGIN SELECT RAISE(ABORT, 'model history is immutable'); END;
+CREATE TRIGGER model_events_no_delete BEFORE DELETE ON model_events BEGIN SELECT RAISE(ABORT, 'model history is immutable'); END;
+CREATE TRIGGER models_no_delete BEFORE DELETE ON models BEGIN SELECT RAISE(ABORT, 'models are never deleted from the registry'); END;
 "#;
 
 /// Where a page's pixels come from.
