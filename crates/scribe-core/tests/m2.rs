@@ -1,112 +1,14 @@
 //! Milestone 2 gate tests: ingestion, source integrity, stable IDs, segmentation edits, undo.
 //! All inputs are synthetic; no real letters are used.
 
+mod common;
+
+use common::*;
 use scribe_core::edit;
 use scribe_core::ingest::{self, ScanStatus};
-use scribe_core::library::{library, LetterView, Library};
 use scribe_core::render::{self, apply_transform, Crop};
-use scribe_core::Store;
 use std::fs;
-use std::path::{Path, PathBuf};
-
-/// A synthetic letter page: paper fill plus optional "handwriting" strokes.
-struct Page {
-    w: f32,
-    h: f32,
-    paper: [f32; 3],
-    ink: Option<[f32; 3]>,
-}
-
-const CREAM: [f32; 3] = [0.94, 0.92, 0.86];
-const BLUE_PAPER: [f32; 3] = [0.78, 0.86, 0.94];
-const DARK_INK: [f32; 3] = [0.08, 0.08, 0.25];
-
-fn a4(paper: [f32; 3], ink: Option<[f32; 3]>) -> Page {
-    Page { w: 595.0, h: 842.0, paper, ink }
-}
-
-/// Minimal valid PDF with a correct xref table.
-fn write_pdf(path: &Path, pages: &[Page]) {
-    let mut out = b"%PDF-1.4\n".to_vec();
-    let mut offsets = Vec::new();
-    let mut obj = |out: &mut Vec<u8>, body: String| {
-        offsets.push(out.len());
-        out.extend(format!("{} 0 obj\n{body}\nendobj\n", offsets.len()).into_bytes());
-    };
-    obj(&mut out, "<< /Type /Catalog /Pages 2 0 R >>".into());
-    let kids: Vec<String> = (0..pages.len()).map(|i| format!("{} 0 R", 3 + 2 * i)).collect();
-    obj(&mut out, format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()));
-    for (i, p) in pages.iter().enumerate() {
-        obj(
-            &mut out,
-            format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R /Resources << >> >>",
-                p.w,
-                p.h,
-                4 + 2 * i
-            ),
-        );
-        let [r, g, b] = p.paper;
-        let mut content = format!("{r} {g} {b} rg 0 0 {} {} re f\n", p.w, p.h);
-        if let Some([r, g, b]) = p.ink {
-            content += &format!("{r} {g} {b} rg\n");
-            for line in 0..15 {
-                content += &format!("60 {} {} 3 re f\n", p.h - 100.0 - line as f32 * 30.0, p.w - 120.0);
-            }
-        }
-        obj(&mut out, format!("<< /Length {} >>\nstream\n{content}endstream", content.len()));
-    }
-    let xref = out.len();
-    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).into_bytes());
-    for o in &offsets {
-        out.extend(format!("{o:010} 00000 n \n").into_bytes());
-    }
-    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offsets.len() + 1).into_bytes());
-    fs::write(path, out).unwrap();
-}
-
-/// Two letters separated by a blank page: [ink, ink, blank] on cream, then [ink, ink] on blue.
-fn two_letter_pdf(path: &Path) {
-    write_pdf(
-        path,
-        &[
-            a4(CREAM, Some(DARK_INK)),
-            a4(CREAM, Some(DARK_INK)),
-            a4(CREAM, None),
-            a4(BLUE_PAPER, Some(DARK_INK)),
-            a4(BLUE_PAPER, Some(DARK_INK)),
-        ],
-    );
-}
-
-struct Env {
-    _dir: tempfile::TempDir,
-    inbox: PathBuf,
-    store: Store,
-}
-
-fn env() -> Env {
-    let dir = tempfile::tempdir().unwrap();
-    let inbox = dir.path().join("inbox");
-    fs::create_dir(&inbox).unwrap();
-    let store = Store::open(dir.path().join("data")).unwrap();
-    Env { _dir: dir, inbox, store }
-}
-
-fn import_all(env: &mut Env) -> ingest::ImportReport {
-    let preview = ingest::scan_folder(&env.store, &env.inbox).unwrap();
-    let files: Vec<PathBuf> =
-        preview.files.iter().filter(|f| f.status == ScanStatus::New).map(|f| PathBuf::from(&f.path)).collect();
-    ingest::import_files(&mut env.store, &env.inbox, &files).unwrap()
-}
-
-fn lib(env: &Env) -> Library {
-    library(&env.store).unwrap()
-}
-
-fn page_ids(l: &LetterView) -> Vec<String> {
-    l.pages.iter().map(|p| p.page_id.clone()).collect()
-}
+use std::path::PathBuf;
 
 #[test]
 fn import_preserves_original_and_proposes_letters() {

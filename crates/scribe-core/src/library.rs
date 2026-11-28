@@ -39,6 +39,8 @@ pub struct LetterView {
     pub needs_attention: bool,
     pub reasons: Vec<String>,
     pub pages: Vec<PageView>,
+    /// Latest transcript revision for the current version, e.g. ("teacher", "raw").
+    pub transcript: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,6 +99,15 @@ pub fn library(store: &Store) -> Result<Library> {
             r.get::<_, String>(7)?,
         ))
     })?;
+    let mut latest: HashMap<(String, i64), (String, String)> = HashMap::new();
+    let mut tstmt = conn.prepare(
+        "SELECT letter_id, letter_version, origin, review_status FROM transcripts t
+         WHERE id = (SELECT max(id) FROM transcripts u WHERE u.letter_id = t.letter_id AND u.letter_version = t.letter_version)",
+    )?;
+    for row in tstmt.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?))))? {
+        let (k, v) = row?;
+        latest.insert(k, v);
+    }
     let mut letters = Vec::new();
     for row in rows {
         let (id, origin, split_from, version, approved_version, confidence, reasons, refs) = row?;
@@ -110,6 +121,7 @@ pub fn library(store: &Store) -> Result<Library> {
             .collect();
         let approved = approved_version == Some(version);
         letters.push(LetterView {
+            transcript: latest.remove(&(id.clone(), version)),
             id,
             origin,
             split_from,

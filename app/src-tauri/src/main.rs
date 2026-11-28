@@ -10,10 +10,13 @@ use std::sync::Mutex;
 use tauri::http::{Response, StatusCode, Uri};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod review;
+
 struct AppState {
     store: Mutex<Store>,
     last_scan: Mutex<Option<ScanPreview>>,
     cancel_import: AtomicBool,
+    cancel_teacher: AtomicBool,
 }
 
 type Cmd<T> = Result<T, String>;
@@ -34,11 +37,14 @@ fn edit_then_library(state: &AppState, f: impl FnOnce(&mut Store) -> scribe_core
 #[derive(serde::Serialize)]
 struct Info {
     data_root: String,
+    /// Default reviewer name (the Windows account name).
+    user: String,
 }
 
 #[tauri::command(async)]
 fn info(state: State<AppState>) -> Cmd<Info> {
-    with_store(&state, |s| Ok(Info { data_root: s.root().display().to_string() }))
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    with_store(&state, |s| Ok(Info { data_root: s.root().display().to_string(), user }))
 }
 
 #[tauri::command(async)]
@@ -189,6 +195,7 @@ fn main() {
                 store: Mutex::new(store),
                 last_scan: Mutex::new(None),
                 cancel_import: AtomicBool::new(false),
+                cancel_teacher: AtomicBool::new(false),
             });
             Ok(())
         })
@@ -209,7 +216,15 @@ fn main() {
             rotate,
             crop,
             approve,
-            undo
+            undo,
+            review::teacher_settings,
+            review::save_teacher_settings,
+            review::save_api_key,
+            review::teacher_estimate,
+            review::teacher_run,
+            review::cancel_teacher,
+            review::letter_transcripts,
+            review::review_transcript
         ])
         .run(tauri::generate_context!())
         .expect("Scribe failed to start");

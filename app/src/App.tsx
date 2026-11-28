@@ -1,21 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import {
-  api,
-  errorText,
-  pageUrl,
-  type Crop,
-  type ImportReport,
-  type LetterView,
-  type Library,
-  type PageView,
-  type Progress,
-  type ScanPreview,
-} from "./api";
-import { CropDialog } from "./CropDialog";
+import { api, errorText, type ImportReport, type LetterView, type Library, type Progress, type ScanPreview, type TeacherSettings } from "./api";
 import { ImportDialog } from "./ImportDialog";
+import { PagesView } from "./PagesView";
+import { SettingsView } from "./SettingsView";
+import { TeacherDialog } from "./TeacherDialog";
+import { TranscriptView } from "./TranscriptView";
 
+type View = "letters" | "settings";
+type Tab = "pages" | "transcript";
 type Filter = "all" | "review" | "approved";
 
 function letterLabel(l: LetterView) {
@@ -26,24 +20,35 @@ function letterLabel(l: LetterView) {
   return `${first.source_name} · ${range}`;
 }
 
+const TRANSCRIPT_BADGE: Record<string, [string, string]> = {
+  raw: ["Draft", "badge info"],
+  verified: ["Verified", "badge ok"],
+  corrected: ["Corrected", "badge ok"],
+  rejected: ["Rejected", "badge bad"],
+  ambiguous: ["Ambiguous", "badge warn"],
+};
+
 export default function App() {
   const [lib, setLib] = useState<Library | null>(null);
-  const [dataRoot, setDataRoot] = useState("");
+  const [info, setInfo] = useState({ data_root: "", user: "" });
+  const [teacher, setTeacher] = useState<TeacherSettings | null>(null);
+  const [view, setView] = useState<View>("letters");
+  const [tab, setTab] = useState<Tab>("pages");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [pageIdx, setPageIdx] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [scan, setScan] = useState<ScanPreview | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
-  const [cropPage, setCropPage] = useState<PageView | null>(null);
+  const [teacherFor, setTeacherFor] = useState<string[] | null>(null);
   const lastIndex = useRef(0);
-  const dragFrom = useRef<number | null>(null);
 
+  const refresh = () => api.library().then(setLib).catch((e) => setError(errorText(e)));
   useEffect(() => {
-    api.info().then((i) => setDataRoot(i.data_root)).catch((e) => setError(errorText(e)));
-    api.library().then(setLib).catch((e) => setError(errorText(e)));
+    api.info().then(setInfo).catch((e) => setError(errorText(e)));
+    api.teacherSettings().then(setTeacher).catch(() => {});
+    refresh();
     const unlisten = listen<Progress>("import-progress", (e) => setProgress(e.payload));
     return () => void unlisten.then((f) => f());
   }, []);
@@ -55,17 +60,10 @@ export default function App() {
   );
   const index = letters.findIndex((l) => l.id === selectedId);
   const letter = index >= 0 ? letters[index] : null;
-  const prev = index > 0 ? letters[index - 1] : null;
-  const next = index >= 0 && index < letters.length - 1 ? letters[index + 1] : null;
-  const pIdx = letter ? Math.min(pageIdx, letter.pages.length - 1) : 0;
-  const page = letter?.pages[pIdx] ?? null;
   if (index >= 0) lastIndex.current = index;
 
-  // Keep a selection when the selected letter is retired by a split, merge or move.
   useEffect(() => {
-    if (lib && !letter && letters.length) {
-      setSelectedId(letters[Math.min(lastIndex.current, letters.length - 1)].id);
-    }
+    if (lib && !letter && letters.length) setSelectedId(letters[Math.min(lastIndex.current, letters.length - 1)].id);
   }, [lib, letter, letters]);
 
   async function run(action: () => Promise<Library>) {
@@ -100,7 +98,7 @@ export default function App() {
     setProgress({ done: 0, total: scan.new_count, current: "" });
     try {
       setReport(await api.importScanned());
-      setLib(await api.library());
+      await refresh();
     } catch (e) {
       setError(errorText(e));
       setScan(null);
@@ -109,78 +107,28 @@ export default function App() {
     }
   }
 
-  const select = (l: LetterView) => {
-    setSelectedId(l.id);
-    setPageIdx(0);
-  };
+  const dialogOpen = !!scan || !!teacherFor;
   const step = (delta: number) => {
     const at = visible.findIndex((l) => l.id === selectedId);
     const target = visible[Math.min(visible.length - 1, Math.max(0, at + delta))];
-    if (target) select(target);
+    if (target) setSelectedId(target.id);
   };
+  const undo = () => lib?.undo && run(api.undo);
 
-  const act = {
-    approve: () => letter && run(() => api.approve(letter.id, !letter.approved)),
-    mergeNext: () => letter && next && run(() => api.merge([letter.id, next.id])),
-    split: (i: number) => letter && i > 0 && run(() => api.split(letter.id, i)),
-    rotate: (p: PageView, delta: number) => letter && run(() => api.rotate(letter.id, p.page_id, (p.rotation + delta + 360) % 360)),
-    toPrev: (p: PageView) => letter && prev && run(() => api.movePages(letter.id, [p.page_id], prev.id, prev.pages.length)),
-    toNext: (p: PageView) => letter && next && run(() => api.movePages(letter.id, [p.page_id], next.id, 0)),
-    crop: (p: PageView, c: Crop | null) => letter && run(() => api.crop(letter.id, p.page_id, c)),
-    undo: () => lib?.undo && run(api.undo),
-    reorder: (from: number, to: number) => {
-      if (!letter || from === to) return;
-      const order = letter.pages.map((p) => p.page_id);
-      order.splice(to, 0, ...order.splice(from, 1));
-      setPageIdx(to);
-      return run(() => api.reorder(letter.id, order));
-    },
-  };
-
-  // Re-bound every render so handlers always see current state.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (scan || cropPage || busy) return;
+      if (view !== "letters" || dialogOpen || busy) return;
       if (e.target instanceof Element && e.target.closest("input, textarea, select")) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        act.undo();
-        return;
+        undo();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowDown" || e.key === "j")) {
+        e.preventDefault();
+        step(1);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowUp" || e.key === "k")) {
+        e.preventDefault();
+        step(-1);
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const handled = (() => {
-        switch (e.key) {
-          case "ArrowDown":
-          case "j":
-            return step(1), true;
-          case "ArrowUp":
-          case "k":
-            return step(-1), true;
-          case "ArrowRight":
-            return letter && setPageIdx(Math.min(pIdx + 1, letter.pages.length - 1)), true;
-          case "ArrowLeft":
-            return setPageIdx(Math.max(pIdx - 1, 0)), true;
-          case "a":
-            return act.approve(), true;
-          case "m":
-            return act.mergeNext(), true;
-          case "s":
-            return act.split(pIdx), true;
-          case "r":
-            return page && act.rotate(page, 90), true;
-          case "R":
-            return page && act.rotate(page, -90), true;
-          case "[":
-            return page && act.toPrev(page), true;
-          case "]":
-            return page && act.toNext(page), true;
-          case "Enter":
-            return page && setCropPage(page), true;
-          default:
-            return false;
-        }
-      })();
-      if (handled) e.preventDefault();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -191,6 +139,7 @@ export default function App() {
     review: letters.filter((l) => !l.approved).length,
     approved: letters.filter((l) => l.approved).length,
   };
+  const pendingTeacher = letters.filter((l) => l.approved && !l.transcript).map((l) => l.id);
 
   return (
     <div className="app" aria-busy={busy}>
@@ -201,19 +150,38 @@ export default function App() {
           </span>
           Scribe
         </div>
-        <span className="muted data-root" title="Private data folder">
-          {dataRoot}
-        </span>
+        <nav className="views" aria-label="Sections">
+          {(["letters", "settings"] as const).map((v) => (
+            <button key={v} className={view === v ? "active" : ""} aria-current={view === v} onClick={() => setView(v)}>
+              {v === "letters" ? "Letters" : "Settings"}
+            </button>
+          ))}
+        </nav>
         <span className="spacer" />
-        <span className="local-badge" title="Import and segmentation run entirely on this computer">
-          Local only
-        </span>
-        <button onClick={act.undo} disabled={!lib?.undo || busy} title="Undo (Ctrl+Z)">
-          Undo{lib?.undo ? ` ${lib.undo.replace("_", " ")}` : ""}
-        </button>
-        <button className="primary" onClick={chooseFolder} disabled={busy}>
-          Import folder…
-        </button>
+        {teacher?.enabled ? (
+          <span className="cloud-badge" title="Approved letters may be sent to Gemini after per-batch confirmation">
+            Cloud teacher enabled
+          </span>
+        ) : (
+          <span className="local-badge" title="Nothing is sent over the network">
+            Local only
+          </span>
+        )}
+        {view === "letters" && (
+          <>
+            {teacher?.enabled && pendingTeacher.length > 0 && (
+              <button onClick={() => setTeacherFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
+                Gemini batch ({pendingTeacher.length})…
+              </button>
+            )}
+            <button onClick={undo} disabled={!lib?.undo || busy} title="Undo (Ctrl+Z)">
+              Undo{lib?.undo ? ` ${lib.undo.replace("_", " ")}` : ""}
+            </button>
+            <button className="primary" onClick={chooseFolder} disabled={busy}>
+              Import folder…
+            </button>
+          </>
+        )}
       </header>
 
       {error && (
@@ -225,149 +193,112 @@ export default function App() {
         </div>
       )}
 
-      <div className="body">
-        <nav className="sidebar" aria-label="Letters">
-          <div className="filters" role="tablist">
-            {(["all", "review", "approved"] as const).map((f) => (
-              <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>
-                {f === "all" ? "All" : f === "review" ? "To review" : "Approved"} <span className="count">{counts[f]}</span>
-              </button>
-            ))}
-          </div>
-          <ol className="letter-list">
-            {visible.map((l) => (
-              <li key={l.id}>
-                <button className={l.id === selectedId ? "letter-item selected" : "letter-item"} aria-current={l.id === selectedId} onClick={() => select(l)}>
-                  <span className="letter-title">Letter {letters.indexOf(l) + 1}</span>
-                  <span className="letter-sub">{letterLabel(l)}</span>
-                  <span className="badges">
-                    {l.approved ? (
-                      <span className="badge ok">Approved</span>
-                    ) : l.needs_attention ? (
-                      <span className="badge warn">Check boundaries</span>
-                    ) : (
-                      <span className="badge">Unreviewed</span>
-                    )}
-                    <span className="badge plain">{l.pages.length} p.</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav>
-
+      {view === "settings" ? (
         <main className="editor">
-          {!lib ? (
-            <p className="empty muted">Loading library…</p>
-          ) : letters.length === 0 ? (
-            <div className="empty">
-              <h1>No letters yet</h1>
-              <p className="muted">Import a folder of PDFs or page scans. Scribe proposes where each letter begins and ends; you review and correct every proposal.</p>
-              <button className="primary" onClick={chooseFolder}>
-                Import folder…
-              </button>
+          <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher} />
+        </main>
+      ) : (
+        <div className="body">
+          <nav className="sidebar" aria-label="Letters">
+            <div className="filters" role="tablist">
+              {(["all", "review", "approved"] as const).map((f) => (
+                <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>
+                  {f === "all" ? "All" : f === "review" ? "To review" : "Approved"} <span className="count">{counts[f]}</span>
+                </button>
+              ))}
             </div>
-          ) : letter ? (
-            <>
-              <div className="letter-head">
-                <div>
-                  <h1>
-                    Letter {index + 1} <span className="muted">of {letters.length}</span>
-                  </h1>
-                  <p className="muted mono" title="Stable letter ID">
-                    {letter.id} · version {letter.version}
-                    {letter.split_from && <> · split from {letter.split_from}</>}
-                  </p>
-                </div>
-                <span className="spacer" />
-                {next && (
-                  <button onClick={act.mergeNext} disabled={busy} title="Merge with the next letter (M)">
-                    Merge with next
-                  </button>
-                )}
-                <button className={letter.approved ? "" : "primary approve"} onClick={act.approve} disabled={busy} title="Approve boundaries (A)">
-                  {letter.approved ? "Revoke approval" : "Approve boundaries"}
+            <ol className="letter-list">
+              {visible.map((l) => {
+                const t = l.transcript && TRANSCRIPT_BADGE[l.transcript[1]];
+                return (
+                  <li key={l.id}>
+                    <button className={l.id === selectedId ? "letter-item selected" : "letter-item"} aria-current={l.id === selectedId} onClick={() => setSelectedId(l.id)}>
+                      <span className="letter-title">Letter {letters.indexOf(l) + 1}</span>
+                      <span className="letter-sub">{letterLabel(l)}</span>
+                      <span className="badges">
+                        {l.approved ? (
+                          <span className="badge ok">Approved</span>
+                        ) : l.needs_attention ? (
+                          <span className="badge warn">Check boundaries</span>
+                        ) : (
+                          <span className="badge">Unreviewed</span>
+                        )}
+                        {t && <span className={t[1]}>{t[0]}</span>}
+                        <span className="badge plain">{l.pages.length} p.</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+
+          <main className="editor">
+            {!lib ? (
+              <p className="empty muted">Loading library…</p>
+            ) : letters.length === 0 ? (
+              <div className="empty">
+                <h1>No letters yet</h1>
+                <p className="muted">
+                  Import a folder of PDFs or page scans. Scribe proposes where each letter begins and ends; you review and correct every proposal.
+                </p>
+                <button className="primary" onClick={chooseFolder}>
+                  Import folder…
                 </button>
               </div>
+            ) : letter ? (
+              <>
+                <div className="letter-head">
+                  <div>
+                    <h1>
+                      Letter {index + 1} <span className="muted">of {letters.length}</span>
+                    </h1>
+                    <p className="muted mono" title="Stable letter ID">
+                      {letter.id} · version {letter.version}
+                      {letter.split_from && <> · split from {letter.split_from}</>}
+                    </p>
+                  </div>
+                  <span className="spacer" />
+                  <div className="tabs" role="tablist">
+                    {(["pages", "transcript"] as const).map((t) => (
+                      <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
+                        {t === "pages" ? "Pages" : "Transcript"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {tab === "pages" ? (
+                  <PagesView
+                    letter={letter}
+                    prev={index > 0 ? letters[index - 1] : null}
+                    next={index < letters.length - 1 ? letters[index + 1] : null}
+                    busy={busy}
+                    keysBlocked={dialogOpen}
+                    run={run}
+                  />
+                ) : (
+                  <TranscriptView
+                    letter={letter}
+                    user={info.user}
+                    teacherEnabled={!!teacher?.enabled}
+                    onOpenTeacher={() => setTeacherFor([letter.id])}
+                    onChanged={refresh}
+                  />
+                )}
+              </>
+            ) : null}
+          </main>
+        </div>
+      )}
 
-              <details className="reasons" open={letter.needs_attention} key={letter.id}>
-                <summary>
-                  {letter.confidence === null
-                    ? "Grouping set by an edit"
-                    : `Automatic grouping · confidence ${Math.round(letter.confidence * 100)}%`}
-                  {letter.needs_attention && <span className="badge warn">Check boundaries</span>}
-                </summary>
-                <ul>
-                  {letter.reasons.map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ul>
-                <p className="muted small">Proposals use page images only (blank pages, paper, ink, page size). They are signals, not proof.</p>
-              </details>
-
-              <ol className="pages">
-                {letter.pages.map((p, i) => (
-                  <li
-                    key={p.page_id}
-                    className={i === pIdx ? "page selected" : "page"}
-                    draggable
-                    onDragStart={() => (dragFrom.current = i)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => dragFrom.current !== null && act.reorder(dragFrom.current, i)}
-                    onClick={() => setPageIdx(i)}
-                    onDoubleClick={() => setCropPage(p)}
-                  >
-                    {i > 0 && (
-                      <button className="split-here" onClick={() => act.split(i)} disabled={busy} title="Start a new letter at this page (S)">
-                        ✂ Split here
-                      </button>
-                    )}
-                    <div className="thumb">
-                      <img src={pageUrl(p, 400)} alt={`${p.source_name} page ${p.page_number}`} loading="lazy" draggable={false} />
-                    </div>
-                    <div className="page-meta">
-                      <span>
-                        {i + 1}. {p.source_name} p. {p.page_number}
-                      </span>
-                      {p.blank && <span className="chip">blank</span>}
-                      {p.rotation !== 0 && <span className="chip">{p.rotation}°</span>}
-                      {p.crop && <span className="chip">cropped</span>}
-                    </div>
-                    <div className="page-actions">
-                      <button onClick={() => act.rotate(p, -90)} disabled={busy} aria-label="Rotate left" title="Rotate left (Shift+R)">
-                        ⟲
-                      </button>
-                      <button onClick={() => act.rotate(p, 90)} disabled={busy} aria-label="Rotate right" title="Rotate right (R)">
-                        ⟳
-                      </button>
-                      <button onClick={() => setCropPage(p)} title="View and crop (Enter)">
-                        View / crop
-                      </button>
-                      {i === 0 && prev && (
-                        <button onClick={() => act.toPrev(p)} disabled={busy} title="Move to the end of the previous letter ([)">
-                          ← To previous
-                        </button>
-                      )}
-                      {i === letter.pages.length - 1 && next && (
-                        <button onClick={() => act.toNext(p)} disabled={busy} title="Move to the start of the next letter (])">
-                          To next →
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : null}
-        </main>
-      </div>
-
-      <footer className="hints" aria-label="Keyboard shortcuts">
-        <kbd>↑</kbd>
-        <kbd>↓</kbd> letter · <kbd>←</kbd>
-        <kbd>→</kbd> page · <kbd>S</kbd> split · <kbd>M</kbd> merge next · <kbd>[</kbd> <kbd>]</kbd> move page · <kbd>R</kbd> rotate ·{" "}
-        <kbd>Enter</kbd> view/crop · <kbd>A</kbd> approve · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · drag pages to reorder
-      </footer>
+      {view === "letters" && tab === "pages" && (
+        <footer className="hints" aria-label="Keyboard shortcuts">
+          <kbd>↑</kbd>
+          <kbd>↓</kbd> letter · <kbd>←</kbd>
+          <kbd>→</kbd> page · <kbd>S</kbd> split · <kbd>M</kbd> merge next · <kbd>[</kbd> <kbd>]</kbd> move page · <kbd>R</kbd> rotate ·{" "}
+          <kbd>Enter</kbd> view/crop · <kbd>A</kbd> approve · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · drag pages to reorder
+        </footer>
+      )}
 
       {scan && (
         <ImportDialog
@@ -382,13 +313,13 @@ export default function App() {
           }}
         />
       )}
-      {cropPage && letter && (
-        <CropDialog
-          page={cropPage}
-          onClose={() => setCropPage(null)}
-          onSave={(c) => {
-            setCropPage(null);
-            act.crop(cropPage, c);
+      {teacherFor && (
+        <TeacherDialog
+          letters={teacherFor}
+          user={info.user}
+          onClose={(changed) => {
+            setTeacherFor(null);
+            if (changed) refresh();
           }}
         />
       )}

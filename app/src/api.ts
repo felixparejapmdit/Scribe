@@ -27,6 +27,92 @@ export interface LetterView {
   needs_attention: boolean;
   reasons: string[];
   pages: PageView[];
+  /** [origin, review_status] of the newest transcript for the current version. */
+  transcript: [string, string] | null;
+}
+
+export interface TeacherConfig {
+  base_url: string;
+  model: string;
+  timeout_secs: number;
+  max_attempts: number;
+  backoff_ms: number;
+}
+
+export interface TeacherSettings {
+  enabled: boolean;
+  config: TeacherConfig;
+  endpoint: string;
+  key_source: string | null;
+}
+
+export interface Blocked {
+  letter_id: string;
+  reason: string;
+}
+
+export interface Estimate {
+  endpoint: string;
+  model: string;
+  eligible: string[];
+  blocked: Blocked[];
+  pages: number;
+  estimated_input_tokens: number;
+}
+
+export interface RunReport {
+  transcribed: string[];
+  skipped: Blocked[];
+  failed: Blocked[];
+}
+
+export interface Line {
+  text: string;
+  uncertain?: string[];
+}
+
+export interface PageText {
+  page_id: string;
+  lines: Line[];
+}
+
+export interface Transcript {
+  pages: PageText[];
+}
+
+export type ReviewStatus = "raw" | "verified" | "corrected" | "rejected" | "ambiguous";
+
+export interface TranscriptRecord {
+  id: number;
+  letter_id: string;
+  letter_version: number;
+  origin: "teacher" | "student" | "human";
+  teacher_run_id: number | null;
+  model_id: string | null;
+  parent_id: number | null;
+  transcript: Transcript;
+  review_status: ReviewStatus;
+  reviewer: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface RunSummary {
+  id: number;
+  letter_id: string;
+  model: string;
+  status: "ok" | "failed";
+  attempts: number;
+  http_status: number | null;
+  error: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  finished_at: string;
+}
+
+export interface LetterTranscripts {
+  history: TranscriptRecord[];
+  runs: RunSummary[];
 }
 
 export interface SourceView {
@@ -73,7 +159,19 @@ export interface Progress {
 }
 
 export const api = {
-  info: () => invoke<{ data_root: string }>("info"),
+  info: () => invoke<{ data_root: string; user: string }>("info"),
+  teacherSettings: () => invoke<TeacherSettings>("teacher_settings"),
+  saveTeacherSettings: (enabled: boolean, config: TeacherConfig) =>
+    invoke<TeacherSettings>("save_teacher_settings", { enabled, config }),
+  saveApiKey: (key: string) => invoke<TeacherSettings>("save_api_key", { key }),
+  teacherEstimate: (letters: string[], includeTest: boolean) =>
+    invoke<Estimate>("teacher_estimate", { letters, includeTest }),
+  teacherRun: (letters: string[], purpose: string, grantedBy: string, includeTest: boolean) =>
+    invoke<RunReport>("teacher_run", { letters, purpose, grantedBy, includeTest }),
+  cancelTeacher: () => invoke<void>("cancel_teacher"),
+  letterTranscripts: (letter: string) => invoke<LetterTranscripts>("letter_transcripts", { letter }),
+  reviewTranscript: (letter: string, parent: number, transcript: Transcript, status: ReviewStatus, reviewer: string, note: string | null) =>
+    invoke<LetterTranscripts>("review_transcript", { letter, parent, transcript, status, reviewer, note }),
   library: () => invoke<Library>("get_library"),
   scanFolder: (folder: string) => invoke<ScanPreview>("scan_folder", { folder }),
   importScanned: () => invoke<ImportReport>("import_scanned"),

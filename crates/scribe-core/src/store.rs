@@ -4,7 +4,9 @@ use rusqlite::{Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const SCHEMA_VERSION: i64 = 1;
+/// Ordered migrations; index + 1 is the schema version. Never edit a released entry.
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2];
+const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE import_batches (
@@ -74,6 +76,82 @@ CREATE TRIGGER versions_no_delete BEFORE DELETE ON letter_versions BEGIN SELECT 
 CREATE TRIGGER letters_no_delete BEFORE DELETE ON letters BEGIN SELECT RAISE(ABORT, 'letters are retired, never deleted'); END;
 "#;
 
+/// M3: teacher (Gemini) authorizations and runs; M4 groundwork: transcript revisions.
+const SCHEMA_V2: &str = r#"
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE authorizations (
+  id INTEGER PRIMARY KEY,
+  letters TEXT NOT NULL,                     -- JSON [{letter, version}]
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  endpoint TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  pages INTEGER NOT NULL,
+  estimated_input_tokens INTEGER NOT NULL,
+  includes_test INTEGER NOT NULL DEFAULT 0,
+  granted_by TEXT NOT NULL,
+  granted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE teacher_runs (
+  id INTEGER PRIMARY KEY,
+  authorization_id INTEGER NOT NULL REFERENCES authorizations(id),
+  letter_id TEXT NOT NULL REFERENCES letters(id),
+  letter_version INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  prompt_version TEXT NOT NULL,
+  request_sha256 TEXT NOT NULL,              -- hash of prompt + images sent (never the key)
+  status TEXT NOT NULL CHECK (status IN ('ok','failed')),
+  attempts INTEGER NOT NULL,
+  http_status INTEGER,
+  raw_response TEXT,                         -- exactly as received
+  error TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE transcripts (
+  id INTEGER PRIMARY KEY,
+  letter_id TEXT NOT NULL REFERENCES letters(id),
+  letter_version INTEGER NOT NULL,
+  origin TEXT NOT NULL CHECK (origin IN ('teacher','student','human')),
+  teacher_run_id INTEGER REFERENCES teacher_runs(id),
+  model_id TEXT,                             -- student model version
+  parent_id INTEGER REFERENCES transcripts(id),
+  body TEXT NOT NULL,                        -- JSON transcript::Transcript
+  review_status TEXT NOT NULL CHECK (review_status IN ('raw','verified','corrected','rejected','ambiguous')),
+  reviewer TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX transcripts_letter ON transcripts(letter_id, id);
+CREATE TABLE letter_meta (
+  letter_id TEXT PRIMARY KEY REFERENCES letters(id),
+  writer_group TEXT,                         -- pseudonymous; fixed once the letter has a split
+  categories TEXT NOT NULL DEFAULT '{}',     -- JSON labels, e.g. {"style":"cursive"}
+  training_allowed INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE splits (
+  group_key TEXT PRIMARY KEY,                -- writer group, or the letter ID when the writer is unknown
+  split TEXT NOT NULL CHECK (split IN ('train','val','test')),
+  assigned_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TRIGGER splits_immutable BEFORE UPDATE ON splits BEGIN SELECT RAISE(ABORT, 'split assignments are permanent'); END;
+CREATE TRIGGER splits_no_delete BEFORE DELETE ON splits BEGIN SELECT RAISE(ABORT, 'split assignments are permanent'); END;
+CREATE TRIGGER authorizations_immutable BEFORE UPDATE ON authorizations BEGIN SELECT RAISE(ABORT, 'authorizations are immutable'); END;
+CREATE TRIGGER authorizations_no_delete BEFORE DELETE ON authorizations BEGIN SELECT RAISE(ABORT, 'authorizations are immutable'); END;
+CREATE TRIGGER teacher_runs_immutable BEFORE UPDATE ON teacher_runs BEGIN SELECT RAISE(ABORT, 'teacher runs are immutable'); END;
+CREATE TRIGGER teacher_runs_no_delete BEFORE DELETE ON teacher_runs BEGIN SELECT RAISE(ABORT, 'teacher runs are immutable'); END;
+CREATE TRIGGER transcripts_immutable BEFORE UPDATE ON transcripts BEGIN SELECT RAISE(ABORT, 'transcripts are immutable'); END;
+CREATE TRIGGER transcripts_no_delete BEFORE DELETE ON transcripts BEGIN SELECT RAISE(ABORT, 'transcripts are immutable'); END;
+"#;
+
 /// Where a page's pixels come from.
 #[derive(Debug, Clone)]
 pub struct PageLocation {
@@ -118,10 +196,34 @@ impl Store {
                 "database schema v{version} is newer than this Scribe build (v{SCHEMA_VERSION})"
             )));
         }
-        if version < 1 {
-            self.conn
-                .execute_batch(&format!("BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"))?;
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            self.conn.execute_batch(&format!("BEGIN; {sql} PRAGMA user_version = {}; COMMIT;", i + 1))?;
         }
+        Ok(())
+    }
+
+    /// Current UTC time in the database's timestamp format.
+    pub fn now(&self) -> Result<String> {
+        Ok(self.conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get(0))?)
+    }
+
+    /// Page size as stored at import (PDF points, or pixels for image sources).
+    pub fn page_size(&self, page_id: &str) -> Result<(f64, f64)> {
+        self.conn
+            .query_row("SELECT width, height FROM pages WHERE id = ?1", [page_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+            .ok_or_else(|| Error::NotFound(format!("page {page_id}")))
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )?;
         Ok(())
     }
 
