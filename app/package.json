@@ -12,6 +12,9 @@
     "app:dev": "tauri dev",
     "production:dev": "tauri dev --config src-tauri/tauri.production.conf.json -- --no-default-features",
     "production:build": "tauri build --config src-tauri/tauri.production.conf.json -- --no-default-features",
+    "e2e": "npm run e2e:production && npm run e2e:studio",
+    "e2e:production": "tauri build --debug --no-bundle --config src-tauri/tauri.production.conf.json -- --no-default-features && playwright test e2e/production.spec.ts",
+    "e2e:studio": "tauri build --debug --no-bundle && playwright test e2e/studio.spec.ts",
     "test:rust": "cargo test --workspace"
   },
   "dependencies": {
@@ -21,6 +24,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@tauri-apps/cli": "^2.12.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

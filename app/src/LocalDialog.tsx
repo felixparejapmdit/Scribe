@@ -53,7 +53,8 @@ export function LocalDialog({ letters, model, experimental, onClose }: Props) {
           {report && (
             <>
               <p>
-                Transcribed <strong>{report.transcribed.length}</strong> letter(s), {report.pages} pages, {report.lines} lines in{" "}
+                Transcribed <strong>{report.transcribed.length}</strong> letter(s), {report.pages} page{report.pages === 1 ? "" : "s"}, {report.lines}{" "}
+                line{report.lines === 1 ? "" : "s"} in{" "}
                 {report.seconds.toFixed(1)} s{report.lines ? ` (${(report.seconds / report.lines).toFixed(2)} s per line on CPU)` : ""}.
                 {report.cancelled > 0 && ` ${report.cancelled} not started (stopped).`}
               </p>

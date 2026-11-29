@@ -366,6 +366,8 @@ kbd {
   box-shadow: 0 20px 50px rgb(15 23 42 / 0.35);
   display: grid;
   grid-template-rows: auto 1fr auto;
+  /* Never wider than the dialog's own width, whatever its content (a long line once pushed Done off-screen). */
+  grid-template-columns: minmax(0, 1fr);
   max-height: 92vh;
 }
 .modal header {
@@ -377,9 +379,10 @@ kbd {
 }
 .modal header p {
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.modal header p + p {
+  margin-top: 8px;
 }
 .modal footer {
   display: flex;

@@ -3,6 +3,8 @@
 **/node_modules/
 /app/dist/
 /app/src-tauri/gen/
+/app/test-results/
+/app/playwright-report/
 
 # Fetched binaries and runtimes (checksum-pinned, re-fetch with scripts/)
 /third_party/

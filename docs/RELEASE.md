@@ -30,7 +30,7 @@ The installer is per-user NSIS. It contains `scribe-app.exe`, `pdfium.dll`, `lic
 
 | # | Gate | How to check |
 |---|---|---|
-| 1 | Automated tests | `cargo test --workspace` (Rust, including the end-to-end test `m10_e2e`) and the Python metric tests all pass |
+| 1 | Automated tests | `cargo test --workspace` (Rust, including the end-to-end test `m10_e2e`), `cargo test --workspace --no-default-features`, the Python metric tests, and `npm run e2e` in `app` (Playwright, both apps' real executables) all pass |
 | 2 | Offline operation | Local transcription runs with cloud transcription disabled and no network (asserted in `m10_e2e`; repeat by hand with the network off) |
 | 3 | Clean-machine install | On a Windows 11 machine or VM that has never had Rust, Node or Python: install, import a PDF, view pages, back up, restore, uninstall. Confirm the data folder is kept on uninstall |
 | 4 | Graduated embedded model | The model embedded in the installer has a **passing** graduation report on independent, previously unseen, human-verified documents against the owner-set thresholds (near-100% target), is approved by an administrator, and its embedded files match the report's checksums |

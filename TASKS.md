@@ -103,7 +103,18 @@ Approved by the owner on 2026-11-29 ("yes commit and push, then start M12 and M1
 | 11 Antigravity exchange | m11.rs (3). Export is refused without the cloud switch, approved boundaries or a purpose, and nothing is written before authorization. Held-out test letters need a separate approval, which the authorization records. Round trip: the images match the manifest checksums; results import as raw teacher drafts (`antigravity: <model>`, results-file SHA-256 in the note); a letter with a missing page becomes a failed run; entries outside the batch are ignored; re-importing changes nothing; results for another batch are refused | No real batch yet: approved on 2026-11-29, not yet run |
 | 12 Separation | m12_production.rs (2). The production dependency graphs of scribe-core and scribe-app contain no ureq, reqwest, hyper, rustls, native-tls, keyring, tauri-plugin-http or tauri-plugin-shell (the Studio graph does contain ureq and keyring, so the check can see them). The production workflow runs offline with the embedded model: import → approval → layouts → transcription → correction → export (4 formats) → backup → restore, and any other model ID is refused | Production UI bundle 255 KB against Studio's 285 KB, with no Studio view text. Production binary (debug build): no Gemini endpoint, API-key header or credential name, no training script names, no Studio command names; the only `teacher_run` strings are the shared database schema |
 
-**Not done yet:** a live UI check of the production build, the production NSIS installer (a release build needs the running Scribe closed), and the clean-machine test.
+**Not done yet:** the production NSIS installer and the clean-machine test.
+
+## Playwright end-to-end tests — 2026-11-29
+
+`npm run e2e` in `app` builds each app (debug), starts the real executable with a temporary data folder, APPDATA and WebView2 profile, and drives its window over the WebView2 DevTools protocol (`e2e/harness.ts`). Native file dialogs are answered by the test; Gemini is a local stand-in. Synthetic letters only. Result: **14 passed** (production 5, Studio 9).
+
+| Suite | Covers |
+|---|---|
+| production.spec.ts | Only Letters and Settings; the backend has no teacher command; import → approve → local transcription with the embedded model → correction → export (TXT, DOCX, PDF, JSON) → search; library CSV, cache, backup, verify, restore (restore pointer stays in the test's APPDATA) |
+| studio.spec.ts | All four sections; import of three letters, rotate and undo, approval; cloud settings and connection check; Antigravity export → `transcripts.json` → import as a raw draft → verified; Gemini batch of one letter; local transcription → correction → export → search; dataset snapshot; built-in model in the registry; library CSV and a verified backup |
+
+**Defect found and fixed:** the local transcription dialog's one-line warning (`white-space: nowrap` in dialog headers) widened the dialog's grid column, which pushed **Done** off-screen, so the dialog could not be closed. Dialogs now never exceed their width and header text wraps. Every result dialog in the tests asserts that Done is on screen; with the old stylesheet restored, the production suite fails on exactly that assertion.
 
 **Disk:** C: free went from 154.2 GB (start) to 122.5 GB (31.7 GB used): Rust build cache 23.7 GB, training venv 3.2 GB, base model 1.2 GB, synthetic smoke checkpoints and exports 5.0 GB (scratch, disposable). This is over the 30 GB development budget because of rebuildable build cache; see the cleanup note below. It stays within the 50 GB cumulative budget and well above the 30 GB reserve.
 

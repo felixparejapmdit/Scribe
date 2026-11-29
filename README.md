@@ -59,7 +59,11 @@ cargo test --workspace                           # 59 Rust tests (Studio build),
 cargo test --workspace --no-default-features     # the production build (35 tests, incl. its no-network check)
 cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests    # metric definitions shared with Rust
+cd app
+npm run e2e          # Playwright end-to-end tests of both apps (5 production + 9 Studio), synthetic letters only
 ```
+
+The end-to-end tests build each app in debug mode, start it with its own temporary data folder, APPDATA and WebView2 profile (your library and a running Scribe are never touched), and drive its window over the WebView2 DevTools protocol. Native file dialogs are answered by the test, and Gemini is a local stand-in, so nothing leaves the computer. No browser download is needed.
 
 - **Installers:** see [docs/RELEASE.md](docs/RELEASE.md). In `app`, `npm run production:build` produces `target\release\bundle\nsis\Scribe_<version>_x64-setup.exe` (production) and `npx tauri build` produces `Scribe Studio_<version>_x64-setup.exe`.
 - **Gemini (optional, pre-production only):** Scribe works without a key. To get Gemini reference drafts, paste an API key under **Settings**. It is stored in Windows Credential Manager. The `GEMINI_API_KEY` environment variable also works. Every batch still needs explicit authorization. Antigravity Desktop is the primary dataset tool under Amendment 1 (exchange planned in M11).
