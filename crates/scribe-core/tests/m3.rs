@@ -1,4 +1,4 @@
-#![cfg(feature = "studio")] // Studio-only tools (directive Amendment 1, M12)
+#![cfg(feature = "gemini")] // Studio, and the production build until Phase 5 (owner clarification, 2026-11-30)
 //! Milestone 3 gate tests: Gemini teacher gate, request format, retries, provenance, review.
 //! A local mock server stands in for Gemini; no document leaves the machine.
 

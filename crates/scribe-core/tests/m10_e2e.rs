@@ -12,7 +12,7 @@ use common::*;
 use scribe_core::dataset::{self, LetterMeta};
 use scribe_core::ingest::ScanStatus;
 use scribe_core::teacher::{self, TeacherConfig};
-use scribe_core::transcript::{self, Line, Transcript};
+use scribe_core::transcript::{self, Line, PageText, Transcript};
 use scribe_core::{backup, edit, export, infer, ingest, lines, models, Store};
 use serde_json::json;
 use std::fs;
@@ -47,32 +47,49 @@ fn full_workflow_from_import_to_restore() {
         edit::set_approval(&mut env.store, id, true).unwrap();
     }
 
-    // 3. Authorized Gemini batch against a local stand-in.
+    // 3. Writer groups, permissions and grouped splits first: letter 2 is held out for testing.
+    let db = rusqlite::Connection::open(env.store.root().join("db/scribe.sqlite")).unwrap();
+    for (n, (id, _)) in letters.iter().enumerate() {
+        let meta = LetterMeta { writer_group: Some(format!("W-{n}")), training_allowed: true, ..Default::default() };
+        dataset::set_meta(&env.store, id, &meta, "Ana").unwrap();
+        db.execute("INSERT INTO splits (group_key, split) VALUES (?1, ?2)", [format!("writer:W-{n}"), (if n == 0 { "train" } else { "test" }).into()]).unwrap();
+    }
+
+    // 4. Authorized Gemini batch against a local stand-in. The test letter is held back from AI drafts.
     let (url, seen) = mock_gemini(vec![(200, gemini_reply(&gemini_lines(&[15, 15, 0]))), (200, gemini_reply(&gemini_lines(&[15, 15])))]);
     TeacherConfig { base_url: url, backoff_ms: 10, ..TeacherConfig::default() }.save(&env.store).unwrap();
     teacher::set_enabled(&env.store, true).unwrap();
     let ids: Vec<String> = letters.iter().map(|l| l.0.clone()).collect();
-    let auth = teacher::authorize(&env.store, &ids, "reference transcription", "Ana", false).unwrap();
-    let shared = Mutex::new(env.store);
-    let report = teacher::run_batch(&shared, auth, "local-test-key", &|_, _, _| {}, &AtomicBool::new(false)).unwrap();
-    env.store = shared.into_inner().unwrap();
-    assert_eq!(report.transcribed.len(), 2, "{report:?}");
-    teacher::set_enabled(&env.store, false).unwrap(); // from here on, everything is offline
+    assert!(teacher::authorize(&env.store, &ids, "reference transcription", "Ana", false).is_err(), "the test letter is held back");
+    let batch = |store: Store, letters: &[String], purpose: &str, include_test: bool| -> Store {
+        let auth = teacher::authorize(&store, letters, purpose, "Ana", include_test).unwrap();
+        let shared = Mutex::new(store);
+        let report = teacher::run_batch(&shared, auth, "local-test-key", &|_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!(report.transcribed.len(), 1, "{report:?}");
+        shared.into_inner().unwrap()
+    };
+    env.store = batch(env.store, &ids[..1], "reference transcription", false);
 
-    // 4. Human correction of each Gemini draft; 5. layouts, permissions and grouped splits.
-    let db = rusqlite::Connection::open(env.store.root().join("db/scribe.sqlite")).unwrap();
-    for (n, (id, pages)) in letters.iter().enumerate() {
-        let draft = transcript::history(&env.store, id).unwrap().remove(0);
-        let mut fixed = draft.transcript.clone();
-        fixed.pages[0].lines[0] = Line { text: "Mahal kong Ina,".into(), uncertain: vec![] };
-        transcript::review(&env.store, draft.id, &fixed, "corrected", "Ana", None).unwrap();
+    // 5. The test letter's reference is typed blind; only then, under a separate approval, Gemini reads it
+    //    as the graduation baseline. Human correction of the training draft; line layouts for both.
+    let blind = Transcript {
+        pages: (1..=2)
+            .zip(&letters[1].1)
+            .map(|(p, id)| PageText { page_id: id.clone(), lines: (1..=15).map(|i| Line { text: format!("Linya {i} pahina {p}"), uncertain: vec![] }).collect() })
+            .collect(),
+    };
+    transcript::manual(&env.store, &letters[1].0, &blind, "Ana").unwrap();
+    env.store = batch(env.store, &ids[1..], "Gemini baseline for graduation, after the blind reference", true);
+    teacher::set_enabled(&env.store, false).unwrap(); // from here on, everything is offline
+    let draft = transcript::history(&env.store, &letters[0].0).unwrap().remove(0);
+    let mut fixed = draft.transcript.clone();
+    fixed.pages[0].lines[0] = Line { text: "Mahal kong Ina,".into(), uncertain: vec![] };
+    transcript::review(&env.store, draft.id, &fixed, "corrected", "Ana", None).unwrap();
+    for (id, pages) in &letters {
         for p in pages {
             let bands = lines::layout(&env.store, id, p).unwrap().bands;
             lines::save_layout(&env.store, id, p, &bands, "Ana").unwrap();
         }
-        let meta = LetterMeta { writer_group: Some(format!("W-{n}")), training_allowed: true, ..Default::default() };
-        dataset::set_meta(&env.store, id, &meta, "Ana").unwrap();
-        db.execute("INSERT INTO splits (group_key, split) VALUES (?1, ?2)", [format!("writer:W-{n}"), (if n == 0 { "train" } else { "test" }).into()]).unwrap();
     }
     let snap = dataset::create_snapshot(&env.store, "Ana").unwrap();
     assert_eq!((snap.samples["train"], snap.samples["test"]), (30, 30), "{snap:?}");

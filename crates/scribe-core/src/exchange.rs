@@ -52,7 +52,7 @@ pub fn export_batch(store: &Store, letters: &[String], purpose: &str, granted_by
     if purpose.trim().is_empty() || granted_by.trim().is_empty() {
         return Err(request("purpose and the authorizing person are required"));
     }
-    let est = teacher::estimate(store, letters, include_test)?;
+    let est = teacher::estimate_for_dataset(store, letters, include_test)?;
     if let Some(b) = est.blocked.first() {
         return Err(request(format!("{}: {}", b.letter_id, b.reason)));
     }
@@ -72,6 +72,7 @@ pub fn export_batch(store: &Store, letters: &[String], purpose: &str, granted_by
             return Err(e);
         }
     };
+    teacher::reserve_splits(store, &est.eligible)?;
     store.conn.execute(
         "INSERT INTO authorizations (letters, provider, model, endpoint, purpose, pages, estimated_input_tokens, includes_test, granted_by)
          VALUES (?1, ?2, 'chosen in Antigravity Desktop', 'Antigravity Desktop (file exchange)', ?3, ?4, 0, ?5, ?6)",

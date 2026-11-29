@@ -51,6 +51,11 @@ fn package(dir: &Path, id: &str, synthetic: bool) -> std::path::PathBuf {
 
 /// Two approved letters in the locked test split, each with a human reference and a Gemini transcript.
 fn setup() -> (Env, Vec<(String, Vec<String>)>) {
+    setup_with(true)
+}
+
+/// Both test letters are typed blind, then read by Gemini as the baseline (not letter b when `gemini_for_b` is false).
+fn setup_with(gemini_for_b: bool) -> (Env, Vec<(String, Vec<String>)>) {
     let mut env = env();
     two_letter_pdf(&env.inbox.join("bundle.pdf"));
     import_all(&mut env);
@@ -64,7 +69,9 @@ fn setup() -> (Env, Vec<(String, Vec<String>)>) {
     transcript::manual(&env.store, a, &tr(pa, &[&["Mahal kong Ina,", "Sumusulat po ako"], &["Ang inyong anak,"], &[]]), "Ana").unwrap();
     transcript::manual(&env.store, b, &tr(pb, &[&["Ginoong Santos,"], &["Lubos na gumagalang"]]), "Ana").unwrap();
     machine(&env, a, "teacher", "gemini-3.8-flash", &tr(pa, &[&["Mahal kong Ina", "Sumusulat po aka"], &["Ang inyong anak,"], &[]]));
-    machine(&env, b, "teacher", "gemini-3.8-flash", &tr(pb, &[&["Ginoong Santos,"], &["Lubos na gumagalang"]]));
+    if gemini_for_b {
+        machine(&env, b, "teacher", "gemini-3.8-flash", &tr(pb, &[&["Ginoong Santos,"], &["Lubos na gumagalang"]]));
+    }
     GraduationConfig { min_test_letters: 2, min_test_lines: 4, ..GraduationConfig::default() }.save(&env.store).unwrap();
     (env, letters)
 }
@@ -160,19 +167,13 @@ fn synthetic_tampered_or_incomplete_candidates_never_pass() {
 
 #[test]
 fn missing_gemini_baseline_blocks_graduation() {
-    let (env, letters) = setup();
-    // Remove the baseline for one letter by changing its pages (a split): the teacher transcript
-    // covered two pages and no longer applies. (Rotation, crop and straightening would not do
-    // this: they change geometry, not text, so earlier transcripts stay valid.)
-    let mut store = Store::open(env.store.root()).unwrap();
-    let (b, pb) = &letters[1];
-    edit::split(&mut store, b, 1).unwrap();
-    edit::set_approval(&mut store, b, true).unwrap();
-    transcript::manual(&store, b, &tr(&pb[..1], &[&["Ginoong Santos,"]]), "Ana").unwrap();
+    // Letter b has a blind reference but no Gemini transcript. (Changing its pages after a Gemini draft
+    // would instead take it out of the test set: its new reference would not be typed blind.)
+    let (env, letters) = setup_with(false);
     let pkgs = tempfile::tempdir().unwrap();
-    register(&store, pkgs.path(), "m", false);
+    register(&env.store, pkgs.path(), "m", false);
     student(&env, &letters, "m", true);
-    let r = models::graduate(&store, "m", "Ana").unwrap();
+    let r = models::graduate(&env.store, "m", "Ana").unwrap();
     assert!(r.checks.iter().any(|c| c.name == "Gemini baseline" && !c.passed), "{:#?}", r.checks);
     assert!(!r.passed);
 }

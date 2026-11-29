@@ -12,6 +12,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 mod model_cmds;
 mod review;
+/// Gemini transcription: the working engine until a trained model passes evaluation (owner
+/// clarification, 2026-11-30). In Studio and, until Phase 5, in the production build.
+#[cfg(feature = "gemini")]
+mod gemini_cmds;
 /// Pre-production tools (directive Amendment 1): not compiled into the production build.
 #[cfg(feature = "studio")]
 mod studio_cmds;
@@ -20,7 +24,7 @@ struct AppState {
     store: Mutex<Store>,
     last_scan: Mutex<Option<ScanPreview>>,
     cancel_import: AtomicBool,
-    #[cfg(feature = "studio")]
+    #[cfg(feature = "gemini")]
     cancel_teacher: AtomicBool,
     cancel_local: AtomicBool,
     /// Loaded local model, kept between batches.
@@ -250,7 +254,7 @@ Nothing was changed. Check that the folder exists and is accessible, or set SCRI
                 store: Mutex::new(store),
                 last_scan: Mutex::new(None),
                 cancel_import: AtomicBool::new(false),
-                #[cfg(feature = "studio")]
+                #[cfg(feature = "gemini")]
                 cancel_teacher: AtomicBool::new(false),
                 cancel_local: AtomicBool::new(false),
                 student: Mutex::new(None),
@@ -296,20 +300,22 @@ Nothing was changed. Check that the folder exists and is accessible, or set SCRI
             model_cmds::create_backup,
             model_cmds::verify_backup,
             model_cmds::restore_backup,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::teacher_settings,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::save_teacher_settings,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::save_api_key,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::teacher_estimate,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::teacher_run,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::cancel_teacher,
+            #[cfg(feature = "gemini")]
+            gemini_cmds::check_teacher_connection,
             #[cfg(feature = "studio")]
-            studio_cmds::teacher_settings,
-            #[cfg(feature = "studio")]
-            studio_cmds::save_teacher_settings,
-            #[cfg(feature = "studio")]
-            studio_cmds::save_api_key,
-            #[cfg(feature = "studio")]
-            studio_cmds::teacher_estimate,
-            #[cfg(feature = "studio")]
-            studio_cmds::teacher_run,
-            #[cfg(feature = "studio")]
-            studio_cmds::cancel_teacher,
-            #[cfg(feature = "studio")]
-            studio_cmds::check_teacher_connection,
+            studio_cmds::exchange_estimate,
             #[cfg(feature = "studio")]
             studio_cmds::exchange_export,
             #[cfg(feature = "studio")]

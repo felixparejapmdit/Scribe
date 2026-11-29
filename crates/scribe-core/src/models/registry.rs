@@ -153,7 +153,7 @@ pub fn test_letters(store: &Store) -> Result<Vec<TestLetter>> {
     let rows: Vec<(String, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::new();
     for (id, version) in rows {
-        if dataset::split_of_letter(store, &id)?.as_deref() != Some("test") {
+        if dataset::split_of_letter(store, &id)?.as_deref() != Some("test") || !dataset::has_blind_reference(store, &id, version)? {
             continue;
         }
         if let Some((verdict, reference)) = dataset::human_reference(store, &id, version)? {

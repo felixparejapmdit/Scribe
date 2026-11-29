@@ -10,17 +10,19 @@ Desktop application for faithful transcription of handwritten Tagalog letters. S
 
 Milestones 11–15 cover this; see [PROJECT_PLAN.md](PROJECT_PLAN.md) and [TASKS.md](TASKS.md). M11 (Antigravity exchange) and M12 (separate production build) are built and tested on synthetic data. Every installer still embeds an unvalidated placeholder model, so none may be deployed yet. **No accuracy on real handwriting has been measured yet.**
 
+**Owner clarification (2026-11-30):** the existing Gemini transcription stays the working engine until a custom-trained model passes independent evaluation (PROJECT_DIRECTIVE.md, PROJECT_PLAN.md). Gemini is in both apps again (Option B, approved 2026-11-30), and the experimental English base model is offered only after opting in under **Settings**.
+
 Two products come from this repository: **Scribe Studio** (pre-production: dataset, Antigravity and Gemini drafts, training, graduation) and **Scribe** (production: import, review, offline transcription with the embedded model, exports, backup; no cloud, dataset or training code).
 
 ## What it does
 
 - **Import.** Folder preview (new files, duplicates, rejected files), validated non-destructive import (SHA-256, read-only originals), automatic letter-boundary proposals with reasons, automatic straightening of tilted or angled photos, and an editor to split, merge, move, reorder, rotate, crop and straighten, with undo.
 - **Antigravity exchange (Studio, cloud, off by default).** After a recorded authorization, approved letters are exported to a private folder (page and line images, manifest, instructions) for Antigravity Desktop. The `transcripts.json` it writes is imported as raw drafts with provenance.
-- **Gemini reference (Studio, cloud, off by default).** Each batch needs explicit authorization and shows the destination, model, pages and estimated tokens. Raw output is stored as received; human corrections are separate revisions.
+- **Gemini transcription (both apps until Phase 5, cloud, off by default).** The working transcription engine until a trained model passes evaluation. Each batch needs explicit authorization and shows the destination, model, pages and estimated tokens. Gemini is offered on every approved letter, also when drafts exist. Raw output is stored as received; human corrections are separate revisions.
 - **Review.** Side-by-side handwriting and transcript, highlighting of uncertain words and `[illegible]`, line bands synchronized with the text, manual (blind) transcription, and verified / corrected / rejected / ambiguous statuses.
 - **Dataset.** Writer groups, labels and training permission per letter; permanent grouped train/val/test splits; immutable snapshots.
 - **Models.** A checksum-verified registry. Graduation compares a candidate with Gemini and with the active model on identical held-out letters. Promotion needs an approver, and rollback is always available.
-- **Local transcription, no key needed.** A pure-Rust TrOCR runtime (candle), offline, with progress and cancellation. The installer embeds the model it transcribes with. In pre-production builds that is a placeholder, Microsoft's unmodified `trocr-base-handwritten` (MIT, about 1.3 GB). It is not trained on your letters, runs only in experimental mode, and has no measured accuracy on Tagalog handwriting. A production build will embed only a fine-tuned model that has passed graduation (M15).
+- **Local transcription (experimental, opt-in under Settings).** A pure-Rust TrOCR runtime (candle), offline, with progress and cancellation. The installer embeds the model it transcribes with. In pre-production builds that is a placeholder, Microsoft's unmodified `trocr-base-handwritten` (MIT, about 1.3 GB). It is not trained on your letters, runs only in experimental mode, and has no measured accuracy on Tagalog handwriting. A production build will embed only a fine-tuned model that has passed graduation (M15).
 - **Operations.** Exports (DOCX, PDF, TXT, JSON, library CSV), verified backup and restore, storage guardrails, search, and an access-restricted data folder.
 
 ## Repository
@@ -52,18 +54,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-model.ps1    #
 cd app
 npm ci
 npm run tauri dev     # opens Scribe Studio; data folder C:\ScribeData (set SCRIBE_DATA to use another)
-npm run production:dev   # or: the production app (no cloud, dataset or training tools)
+npm run production:dev   # or: the production app (Gemini and offline review; no Antigravity, dataset or training tools)
 ```
 
 Tests, from the repository root (in a second terminal while the app runs):
 
 ```powershell
-cargo test --workspace                           # 61 Rust tests (Studio build), all on synthetic fixtures
-cargo test --workspace --no-default-features     # the production build (37 tests, incl. its no-network check)
+cargo test --workspace                           # 64 Rust tests (Studio build), all on synthetic fixtures
+cargo test --workspace --no-default-features --features gemini   # the production build until Phase 5 (45 tests)
+cargo test --workspace --no-default-features     # the Phase 5 offline target (37 tests, incl. its no-network check)
 cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests    # metric definitions shared with Rust (LoRA tests run in training/.venv)
 cd app
-npm run e2e          # Playwright end-to-end tests of both apps (5 production + 9 Studio), synthetic letters only
+npm run e2e          # Playwright end-to-end tests of both apps (6 production + 10 Studio), synthetic letters only
 ```
 
 The end-to-end tests build each app in debug mode, start it with its own temporary data folder, APPDATA and WebView2 profile (your library and a running Scribe are never touched), and drive its window over the WebView2 DevTools protocol. Native file dialogs are answered by the test, and Gemini is a local stand-in, so nothing leaves the computer. No browser download is needed.

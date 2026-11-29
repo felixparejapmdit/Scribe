@@ -1,22 +1,28 @@
-// End-to-end test of the production build (directive Amendment 1, M12): offline transcription with the
-// embedded model, review, export, backup and restore, and no Studio tools. Synthetic letters only.
+// End-to-end test of the production build: Gemini as the working engine until a trained model passes
+// evaluation (owner clarification, 2026-11-30, against a local stand-in), the opt-in experimental local
+// model, review, export, backup and restore, and no Studio tools. Synthetic letters only.
 // Build first: `npm run e2e:production` does both.
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { CREAM, launch, syntheticPdf, waitForFile, type Scribe } from "./harness";
+import { CREAM, launch, mockGemini, syntheticPdf, waitForFile, type Scribe } from "./harness";
 
 test.describe.configure({ mode: "serial" });
 
 let app: Scribe;
+let gemini: Awaited<ReturnType<typeof mockGemini>>;
 test.beforeAll(async () => {
-  app = await launch();
+  gemini = await mockGemini();
+  app = await launch({ GEMINI_API_KEY: "e2e-test-key" });
 });
 test.afterAll(async () => {
   await app?.close();
+  gemini?.close();
 });
 
-test("is the production app: Letters and Settings only, no cloud or Studio commands", async () => {
+const nav = (name: string) => app.page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name });
+
+test("is the production app: Letters and Settings only, with Gemini but no Studio commands", async () => {
   const { page } = app;
   await expect(page.locator(".brand")).toContainText("Scribe");
   await expect(page.locator(".brand")).not.toContainText("Studio");
@@ -24,12 +30,15 @@ test("is the production app: Letters and Settings only, no cloud or Studio comma
   await expect(page.getByText("Local only")).toBeVisible();
   const reply = await page.evaluate(() =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__TAURI_INTERNALS__.invoke("teacher_settings").then(
+    (window as any).__TAURI_INTERNALS__.invoke("dataset_status").then(
       () => "answered",
       (e: unknown) => String(e),
     ),
   );
-  expect(reply, "the production backend has no teacher command").toMatch(/not found/i);
+  expect(reply, "the production backend has no Studio command").toMatch(/not found/i);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const gemini = await page.evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("teacher_settings").then(() => "answered"));
+  expect(gemini, "Gemini stays in production until Phase 5").toBe("answered");
 });
 
 test("imports a folder and approves the proposed letter", async () => {
@@ -48,6 +57,11 @@ test("imports a folder and approves the proposed letter", async () => {
 
 test("transcribes offline with the embedded model, and the dialog can be closed", async () => {
   const { page } = app;
+  await expect(page.locator(".topbar").getByRole("button", { name: /Transcribe locally/ })).toHaveCount(0);
+  // The built-in model reads English handwriting only: it is offered only after opting in.
+  await nav("Settings").click();
+  await page.getByRole("checkbox", { name: /experimental built-in model/ }).check();
+  await nav("Letters").click();
   await page.locator(".topbar").getByRole("button", { name: "Transcribe locally (1)" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".inline-warn")).toContainText("Built-in base model");
@@ -87,11 +101,37 @@ test("a reviewer corrects the draft, then exports it", async () => {
   await page.getByRole("searchbox", { name: "Search letters" }).fill("");
 });
 
-test("settings: library CSV, storage, backup, verify and restore, without cloud settings", async () => {
+test("Gemini, the working engine: enabled in Settings, then offered on a letter that already has drafts", async () => {
+  const { page } = app;
+  await nav("Settings").click();
+  await expect(page.getByRole("heading", { name: "Gemini transcription (cloud)" })).toBeVisible();
+  await page.getByRole("checkbox", { name: /Allow sending approved letters to Gemini/ }).check();
+  await page.getByLabel("Endpoint base URL").fill(gemini.url);
+  await page.getByLabel("Attempts per letter").fill("1");
+  await page.getByRole("button", { name: "Save cloud settings" }).click();
+  await expect(page.getByText("Cloud settings saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Check connection (no letter sent)" }).click();
+  await expect(page.getByText(/Connection works/)).toBeVisible();
+  await expect(page.locator(".topbar").getByText("Gemini enabled")).toBeVisible();
+
+  await nav("Letters").click();
+  await page.locator(".letter-item").first().click();
+  await page.getByRole("tab", { name: "Transcript" }).click();
+  await page.getByRole("button", { name: "Transcribe with Gemini…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox", { name: /I confirm these letters may be sent/ }).check();
+  await dialog.getByRole("button", { name: "Send 1 letter(s)" }).click();
+  await expect(dialog.getByText(/Transcribed\s*1/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".revision-bar select").first()).toContainText(/Cloud teacher \(gemini-/);
+  expect(gemini.requests.at(-1)).toEqual(expect.objectContaining({ images: 1, key: "e2e-test-key" }));
+});
+
+test("settings: library CSV, storage, backup, verify and restore, without Studio tools", async () => {
   const { page } = app;
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await expect(page.getByText("Cloud reference transcription")).toHaveCount(0);
+  await expect(page.getByText(/Antigravity/)).toHaveCount(0);
 
   const csv = path.join(app.out, "library.csv");
   app.dialogs.push(csv);

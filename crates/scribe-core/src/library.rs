@@ -46,6 +46,10 @@ pub struct LetterView {
     pub transcript: Option<(String, String)>,
     /// Versions with the same pages as the current one (transcripts of these still apply).
     pub text_versions: Vec<i64>,
+    /// No human reference and no cloud draft awaiting review: unverified local drafts do not count.
+    pub needs_reference: bool,
+    /// Studio: the dataset split the letter has or will get ("test" letters get no AI drafts).
+    pub split: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -126,6 +130,11 @@ pub fn library(store: &Store) -> Result<Library> {
         "SELECT origin, review_status FROM transcripts WHERE letter_id = ?1
            AND letter_version IN (SELECT value FROM json_each(?2)) ORDER BY id DESC LIMIT 1",
     )?;
+    let mut refstmt = conn.prepare(
+        "SELECT EXISTS (SELECT 1 FROM transcripts t WHERE t.letter_id = ?1 AND t.letter_version IN (SELECT value FROM json_each(?2))
+           AND (t.review_status IN ('verified', 'corrected', 'ambiguous')
+             OR (t.origin = 'teacher' AND t.review_status = 'raw' AND NOT EXISTS (SELECT 1 FROM transcripts h WHERE h.parent_id = t.id))))",
+    )?;
     let mut letters = Vec::new();
     for row in rows {
         let (id, origin, split_from, version, approved_version, confidence, reasons, refs) = row?;
@@ -139,12 +148,18 @@ pub fn library(store: &Store) -> Result<Library> {
             .collect();
         let approved = approved_version == Some(version);
         let text_versions = crate::transcript::same_pages_versions(conn, &id, version)?;
-        let transcript = tstmt
-            .query_row(rusqlite::params![id, serde_json::to_string(&text_versions)?], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()?;
+        let versions_json = serde_json::to_string(&text_versions)?;
+        let transcript = tstmt.query_row(rusqlite::params![id, versions_json], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let has_reference: bool = refstmt.query_row(rusqlite::params![id, versions_json], |r| r.get(0))?;
+        #[cfg(feature = "studio")]
+        let split = Some(crate::dataset::planned_split(store, &id)?);
+        #[cfg(not(feature = "studio"))]
+        let split = None;
         letters.push(LetterView {
             transcript,
             text_versions,
+            needs_reference: !has_reference,
+            split,
             id,
             origin,
             split_from,

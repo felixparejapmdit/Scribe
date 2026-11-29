@@ -1,97 +1,20 @@
-//! Scribe Studio commands (directive Amendment 1, M12): Gemini teacher (M3), Antigravity exchange
-//! (M11), dataset management (M4), model registry and graduation (M6) and training (M8).
-//! Compiled only with the `studio` feature; the production build has none of them.
+//! Scribe Studio commands (directive Amendment 1, M12): Antigravity exchange (M11), dataset
+//! management (M4), model registry and graduation (M6) and training (M8). Compiled only with the
+//! `studio` feature; the production build has none of them. Gemini commands are in gemini_cmds.rs.
 
 use crate::{with_store, AppState, Cmd};
 use scribe_core::dataset::{self, DatasetStatus, LetterMeta};
 use scribe_core::exchange::{self, ExportSummary, ImportReport};
 use scribe_core::models::{self, GraduationConfig, GraduationReport, ModelSummary};
-use scribe_core::teacher::{self, Estimate, RunReport, TeacherConfig};
+use scribe_core::teacher::{self, Estimate};
 use scribe_core::training::{self, TrainOptions, TrainingRun};
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-// ---- M3: Gemini teacher ----
-
-#[derive(serde::Serialize)]
-pub struct TeacherSettings {
-    enabled: bool,
-    config: TeacherConfig,
-    endpoint: String,
-    key_source: Option<&'static str>,
-}
-
-fn settings(state: &AppState) -> Cmd<TeacherSettings> {
-    with_store(state, |s| {
-        let config = TeacherConfig::load(s)?;
-        Ok(TeacherSettings { enabled: teacher::enabled(s)?, endpoint: config.endpoint(), config, key_source: teacher::key_source() })
-    })
-}
-
+/// Antigravity dataset drafts: like a Gemini estimate, but future test letters are held back too.
 #[tauri::command(async)]
-pub fn teacher_settings(state: State<AppState>) -> Cmd<TeacherSettings> {
-    settings(&state)
-}
-
-#[tauri::command(async)]
-pub fn save_teacher_settings(state: State<AppState>, enabled: bool, config: TeacherConfig) -> Cmd<TeacherSettings> {
-    with_store(&state, |s| {
-        config.save(s)?;
-        teacher::set_enabled(s, enabled)
-    })?;
-    settings(&state)
-}
-
-/// Stores the key in Windows Credential Manager; an empty key removes it. The key never reaches the database.
-#[tauri::command(async)]
-pub fn save_api_key(state: State<AppState>, key: String) -> Cmd<TeacherSettings> {
-    teacher::save_api_key(key.trim()).map_err(|e| e.to_string())?;
-    settings(&state)
-}
-
-#[tauri::command(async)]
-pub fn teacher_estimate(state: State<AppState>, letters: Vec<String>, include_test: bool) -> Cmd<Estimate> {
-    with_store(&state, |s| teacher::estimate(s, &letters, include_test))
-}
-
-#[derive(Clone, serde::Serialize)]
-struct TeacherProgress {
-    done: usize,
-    total: usize,
-    current: String,
-}
-
-/// Records the authorization, then sends. Requires the user's explicit confirmation in the UI.
-#[tauri::command(async)]
-pub fn teacher_run(
-    app: AppHandle,
-    state: State<AppState>,
-    letters: Vec<String>,
-    purpose: String,
-    granted_by: String,
-    include_test: bool,
-) -> Cmd<RunReport> {
-    let key = teacher::api_key().ok_or("no Gemini API key: add one in Settings")?;
-    let auth = with_store(&state, |s| teacher::authorize(s, &letters, &purpose, &granted_by, include_test))?;
-    state.cancel_teacher.store(false, Ordering::SeqCst);
-    let progress = |done: usize, total: usize, current: &str| {
-        let _ = app.emit("teacher-progress", TeacherProgress { done, total, current: current.to_owned() });
-    };
-    teacher::run_batch(&state.store, auth, &key, &progress, &state.cancel_teacher).map_err(|e| e.to_string())
-}
-
-#[tauri::command(async)]
-pub fn cancel_teacher(state: State<AppState>) {
-    state.cancel_teacher.store(true, Ordering::SeqCst);
-}
-
-/// One line of plain text to the configured model (no letter content), to confirm the key,
-/// model ID and service availability before any letter is sent.
-#[tauri::command(async)]
-pub fn check_teacher_connection(config: TeacherConfig) -> Cmd<String> {
-    let key = teacher::api_key().ok_or("no Gemini API key is stored: add one below")?;
-    teacher::check_connection(&config, &key).map_err(|e| e.to_string())
+pub fn exchange_estimate(state: State<AppState>, letters: Vec<String>, include_test: bool) -> Cmd<Estimate> {
+    with_store(&state, |s| teacher::estimate_for_dataset(s, &letters, include_test))
 }
 
 // ---- M11: Antigravity Desktop exchange ----

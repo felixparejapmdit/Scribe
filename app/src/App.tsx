@@ -11,6 +11,7 @@ import { StoragePanel } from "./StoragePanel";
 import { BackupPanel } from "./BackupPanel";
 import { PagesView } from "./PagesView";
 import { SettingsView } from "./SettingsView";
+import { localStorageGet, localStorageSet } from "./TranscriptView";
 import { TeacherDialog } from "./TeacherDialog";
 import { TranscriptView } from "./TranscriptView";
 
@@ -54,8 +55,9 @@ export default function App() {
   const [reloadToken, setReloadToken] = useState(0);
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [builtinModel, setBuiltinModel] = useState<string | null>(null);
-  // An approved model when there is one, else the built-in model in experimental mode.
-  const localModel = activeModel ?? builtinModel;
+  // The built-in model reads English handwriting only, so it is offered only when opted in (Settings).
+  const [experimentalLocal, setExperimentalLocal] = useState(() => localStorageGet("scribe.experimentalLocal") === "1");
+  const localModel = activeModel ?? (experimentalLocal ? builtinModel : null);
   const [localFor, setLocalFor] = useState<string[] | null>(null);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Set<string> | null>(null);
@@ -65,7 +67,7 @@ export default function App() {
   const refresh = () => api.library().then(setLib).catch((e) => setError(errorText(e)));
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setError(errorText(e)));
-    if (__STUDIO__) api.teacherSettings().then(setTeacher).catch(() => {});
+    if (__GEMINI__) api.teacherSettings().then(setTeacher).catch(() => {});
     api
       .localModels()
       .then((o) => {
@@ -192,6 +194,9 @@ export default function App() {
     approved: letters.filter((l) => l.approved).length,
   };
   const pendingTeacher = letters.filter((l) => l.approved && !l.transcript).map((l) => l.id);
+  // Gemini and Antigravity: letters without a human reference or a cloud draft awaiting review.
+  // The Antigravity dialog shows future test letters as held back (their references are typed blind).
+  const needsReference = letters.filter((l) => l.approved && l.needs_reference).map((l) => l.id);
 
   return (
     <div className="app" aria-busy={busy}>
@@ -210,9 +215,12 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
-        {__STUDIO__ && teacher?.enabled ? (
-          <span className="cloud-badge" title="Approved letters may be sent to Gemini or exported for Antigravity after per-batch confirmation">
-            Cloud teacher enabled
+        {__GEMINI__ && teacher?.enabled ? (
+          <span
+            className="cloud-badge"
+            title={`Approved letters may be sent to Gemini${__STUDIO__ ? " or exported for Antigravity" : ""} after per-batch confirmation`}
+          >
+            Gemini enabled
           </span>
         ) : (
           <span className="local-badge" title="Nothing is sent over the network">
@@ -230,15 +238,15 @@ export default function App() {
                 Transcribe locally ({pendingTeacher.length})
               </button>
             )}
-            {__STUDIO__ && teacher?.enabled && pendingTeacher.length > 0 && (
-              <>
-                <button onClick={() => setExchangeFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
-                  Antigravity export ({pendingTeacher.length})…
-                </button>
-                <button onClick={() => setTeacherFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
-                  Gemini batch ({pendingTeacher.length})…
-                </button>
-              </>
+            {__GEMINI__ && teacher?.enabled && needsReference.length > 0 && (
+              <button onClick={() => setTeacherFor(needsReference)} disabled={busy} title="Approved letters without a human reference or a cloud draft awaiting review">
+                Gemini batch ({needsReference.length})…
+              </button>
+            )}
+            {__STUDIO__ && teacher?.enabled && needsReference.length > 0 && (
+              <button onClick={() => setExchangeFor(needsReference)} disabled={busy} title="Dataset drafts; future test letters are held back">
+                Antigravity export ({needsReference.length})…
+              </button>
             )}
             <button onClick={undo} disabled={!lib?.undo || busy} title="Undo (Ctrl+Z)">
               Undo{lib?.undo ? ` ${lib.undo.replace("_", " ")}` : ""}
@@ -270,7 +278,16 @@ export default function App() {
 
       {view === "settings" ? (
         <main className="editor">
-          <SettingsView dataRoot={info.data_root} onTeacherChange={setTeacher}>
+          <SettingsView
+            dataRoot={info.data_root}
+            onTeacherChange={setTeacher}
+            builtinModel={builtinModel}
+            experimentalLocal={experimentalLocal}
+            onExperimentalLocal={(on) => {
+              setExperimentalLocal(on);
+              localStorageSet("scribe.experimentalLocal", on ? "1" : "0");
+            }}
+          >
             <StoragePanel />
             <BackupPanel user={info.user} />
           </SettingsView>
@@ -318,6 +335,11 @@ export default function App() {
                           <span className="badge">Unreviewed</span>
                         )}
                         {t && <span className={t[1]}>{t[0]}</span>}
+                        {l.split === "test" && (
+                          <span className="badge warn" title="Held out for testing: reviewers type it without AI drafts">
+                            Test
+                          </span>
+                        )}
                         <span className="badge plain">{l.pages.length} p.</span>
                       </span>
                     </button>
@@ -427,7 +449,7 @@ export default function App() {
         />
       )}
       {__STUDIO__ && exchangeFor && <ExchangeDialog letters={exchangeFor} user={info.user} onClose={() => setExchangeFor(null)} />}
-      {__STUDIO__ && teacherFor && (
+      {__GEMINI__ && teacherFor && (
         <TeacherDialog
           letters={teacherFor}
           user={info.user}

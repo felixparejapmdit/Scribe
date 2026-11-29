@@ -1,4 +1,6 @@
-//! Milestone 12 gate tests (directive Amendment 1): the production build is separate from Studio.
+//! Milestone 12 gate tests (directive Amendment 1): the Phase 5 production build is separate from Studio.
+//! Until Phase 5 the production build adds the `gemini` feature (owner clarification, 2026-11-30, Option B);
+//! `--no-default-features` alone is the final offline configuration these tests check.
 //!
 //! 1. The production dependency graph has no HTTP, TLS or credential-store crate, so the binary
 //!    cannot contain network or key-handling code.

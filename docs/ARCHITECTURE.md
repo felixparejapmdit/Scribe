@@ -1,6 +1,6 @@
 # Desktop architecture
 
-The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Milestone 1 found no existing Rust application, so Scribe is built fresh (see PROJECT_PLAN.md).
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Its clarification (owner, 2026-11-30) fixes the order: the existing Gemini transcription stays the working engine until a custom-trained model passes independent evaluation, and the experimental English TrOCR base model is never the default engine. Milestone 1 found no existing Rust application, so Scribe is built fresh (see PROJECT_PLAN.md).
 
 Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF handling and local inference (candle; see RUST_INFERENCE.md). The React UI talks to it only through typed Tauri commands and a read-only `scribe://` image protocol. There is no HTTP server. Ordinary operation is offline; only explicitly authorized teacher requests (M3), in the pre-production build, use the network.
 
@@ -8,16 +8,16 @@ Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF han
 
 The AI training environment and the production application are separate. Both are built from this one codebase. The production build leaves out the pre-production modules at compile time (M12), so the code does not exist there, rather than being hidden.
 
-How (M12, built): the `studio` cargo feature of `scribe-core` and `scribe-app` is on by default and compiles in `teacher`, `exchange`, `dataset`, `training`, `models::registry` and `studio_cmds`, plus the `ureq`, `base64` and `keyring` crates. The production build is `--no-default-features`: its `models::verify` and `models::active` accept only the embedded model. Its UI is built with `vite --mode production-app` (`__STUDIO__` is false), so the Dataset and Models views, the cloud settings and the teacher dialogs are dropped from the bundle. `app/src-tauri/tauri.production.conf.json` names it "Scribe" with its own identifier; the default config is "Scribe Studio". `tests/m12_production.rs` checks that the production dependency graph has no HTTP, TLS or credential crate and runs the offline production workflow.
+How (M12, built; Option B 2026-11-30): the `gemini` cargo feature of `scribe-core` and `scribe-app` compiles in `teacher` and `gemini_cmds` plus the `ureq`, `base64` and `keyring` crates. The `studio` feature (on by default) adds `exchange`, `dataset`, `training`, `models::registry` and `studio_cmds`. Until Phase 5 the production build is `--no-default-features --features gemini`: Gemini is its working engine (owner clarification, 2026-11-30), its `models::verify` and `models::active` accept only the embedded model, and the experimental base model is offered only after opting in. In Phase 5 it becomes `--no-default-features`, with no network or credential code, which `tests/m12_production.rs` checks today. The production UI is built with `vite --mode production-app` (`__STUDIO__` false, `__GEMINI__` true; Phase 5 uses `--mode production-offline`), so the Dataset and Models views and the Antigravity dialogs are dropped from the bundle. `app/src-tauri/tauri.production.conf.json` names it "Scribe" with its own identifier; the default config is "Scribe Studio".
 
 | | **Scribe Studio** (pre-production, development workstation) | **Scribe** (production, end users) |
 |---|---|---|
 | Import, segmentation, review, exports, backup | yes | yes |
 | Antigravity exchange: export letters, import transcription drafts (M11) | yes | no |
-| Gemini teacher, cost and transfer gate (M3) | optional | no |
+| Gemini transcription, cost and transfer gate (M3) | yes | **yes until Phase 5** (the working engine; owner clarification, 2026-11-30), then no |
 | Dataset snapshots, training runs, graduation, model registry | yes | no |
-| Offline transcription | embedded base model (experimental) or registered candidates | **embedded validated model only** |
-| Network access | only authorized teacher requests | none |
+| Offline transcription | embedded base model (experimental, opt-in) or registered candidates | experimental base model (opt-in) until Phase 5, then **embedded validated model only** |
+| Network access | only authorized Gemini requests | only authorized Gemini requests until Phase 5, then none |
 | Python / training dependencies | separate `training/` venv | none |
 
 ```
@@ -26,6 +26,8 @@ snapshot ─▶ training/ (Python, GPU) ─▶ model package ─▶ graduation o
 approved package ─▶ staged into the production installer (models/builtin, checksummed) ─▶ offline transcription
 production corrections ─▶ exported to Studio as verified candidates ─▶ next training round (never trained in production)
 ```
+
+**Owner clarification (2026-11-30):** Gemini stays the working transcription engine until a trained model passes Phase 4. The owner chose Option B: Gemini is back in the production build as its interim engine and leaves it only in Phase 5 (PROJECT_PLAN.md).
 
 The embedded model sits beside the executable in `models/builtin/` with its `model.json` checksums. `models::verify` re-hashes it before every load. Today that folder holds the development placeholder, Microsoft's unmodified `trocr-base-handwritten` fetched by `scripts/fetch-model.ps1`. It is recorded as a registry candidate on first use, so it runs only in experimental mode. A production installer must instead embed a model that passed graduation (M15).
 

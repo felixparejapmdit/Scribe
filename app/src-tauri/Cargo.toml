@@ -11,9 +11,12 @@ tauri-build = { version = "2.7", features = [] }
 
 [features]
 default = ["studio"]
-# Scribe Studio, the pre-production build (directive Amendment 1, M12). The production build is
-# `--no-default-features` (see docs/RELEASE.md): no teacher, exchange, training or network code.
-studio = ["scribe-core/studio"]
+# Gemini transcription, the working engine until a trained model passes evaluation (owner clarification,
+# 2026-11-30). The interim production build is `--no-default-features --features gemini`; in Phase 5 it
+# becomes `--no-default-features`: no teacher, exchange, training or network code (see docs/RELEASE.md).
+gemini = ["scribe-core/gemini"]
+# Scribe Studio, the pre-production build (directive Amendment 1, M12).
+studio = ["gemini", "scribe-core/studio"]
 
 [dependencies]
 scribe-core = { path = "../../crates/scribe-core", default-features = false }

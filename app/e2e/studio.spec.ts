@@ -19,11 +19,20 @@ test.afterAll(async () => {
   await app?.close();
   gemini?.close();
 });
+// Evidence for intermittent failures (the import step once timed out): what the window showed.
+test.afterEach(async ({}, info) => {
+  if (info.status === info.expectedStatus || !app?.page) return;
+  await info.attach("window.png", { body: await app.page.screenshot(), contentType: "image/png" }).catch(() => {});
+  const dialogs = await app.page.getByRole("dialog").allInnerTexts().catch((e) => [String(e)]);
+  await info.attach("dialogs.json", { body: JSON.stringify(dialogs, null, 2), contentType: "application/json" });
+});
 
 const nav = (name: string) => app.page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name });
 const topbar = () => app.page.locator(".topbar");
 const letters = () => app.page.locator(".letter-item");
-const untranscribed = () => letters().filter({ hasNotText: /Draft|Verified|Corrected/ });
+// Held-out test letters carry a "Test" badge and never get machine drafts.
+const untranscribed = () => letters().filter({ hasNotText: /Draft|Verified|Corrected|Test/ });
+const heldOut = () => letters().filter({ has: app.page.locator(".badge", { hasText: /^Test$/ }) });
 const showTranscript = () => app.page.getByRole("tab", { name: "Transcript" }).click();
 
 /** The result dialog's Done button must be on screen (regression: it was once pushed off to the right). */
@@ -44,17 +53,18 @@ test("is Scribe Studio with every section", async () => {
   await expect(page.getByText("Local only")).toBeVisible();
 });
 
-test("imports three letters, rotates and undoes, approves boundaries", async () => {
+test("imports four letters, rotates and undoes, approves boundaries", async () => {
   const { page } = app;
   fs.writeFileSync(path.join(app.inbox, "A.pdf"), syntheticPdf([{ paper: CREAM, lines: 3 }]));
   fs.writeFileSync(path.join(app.inbox, "B.pdf"), syntheticPdf([{ paper: BLUE, lines: 3 }]));
   fs.writeFileSync(path.join(app.inbox, "C.pdf"), syntheticPdf([{ paper: CREAM, lines: 4 }]));
+  fs.writeFileSync(path.join(app.inbox, "D.pdf"), syntheticPdf([{ paper: BLUE, lines: 4 }]));
   app.dialogs.push(app.inbox);
   await topbar().getByRole("button", { name: "Import folder…" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Import 3 file(s)" }).click();
+  await dialog.getByRole("button", { name: "Import 4 file(s)" }).click();
   await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(letters()).toHaveCount(3);
+  await expect(letters()).toHaveCount(4);
 
   await letters().first().click();
   await page.getByRole("button", { name: "Rotate right" }).first().click();
@@ -63,18 +73,20 @@ test("imports three letters, rotates and undoes, approves boundaries", async () 
   await undo.click();
   await expect(undo).toBeDisabled();
 
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     await letters().nth(i).click();
     await page.getByRole("button", { name: "Approve boundaries" }).click();
     await expect(page.getByRole("button", { name: "Revoke approval" })).toBeVisible();
   }
-  await expect(page.getByRole("tab", { name: /Approved/ })).toContainText("3");
+  await expect(page.getByRole("tab", { name: /Approved/ })).toContainText("4");
+  // The split rule is deterministic, so one of these synthetic letters is a future test letter.
+  await expect(heldOut()).toHaveCount(1);
 });
 
 test("settings: enable cloud transfers against a local Gemini stand-in", async () => {
   const { page } = app;
   await nav("Settings").click();
-  await expect(page.getByRole("heading", { name: "Cloud reference transcription (pre-production)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Gemini transcription (cloud)" })).toBeVisible();
   await expect(page.getByText(/GEMINI_API_KEY environment variable/)).toBeVisible();
   await page.getByRole("checkbox", { name: /Allow sending approved letters/ }).check();
   await page.getByLabel("Endpoint base URL").fill(gemini.url);
@@ -84,14 +96,16 @@ test("settings: enable cloud transfers against a local Gemini stand-in", async (
   await page.getByRole("button", { name: "Check connection (no letter sent)" }).click();
   await expect(page.getByText(/Connection works/)).toBeVisible();
   expect(gemini.requests).toEqual([expect.objectContaining({ images: 0, key: "e2e-test-key" })]);
-  await expect(topbar().getByText("Cloud teacher enabled")).toBeVisible();
+  await expect(topbar().getByText("Gemini enabled")).toBeVisible();
 });
 
 test("Antigravity: authorized export, then results import as raw drafts", async () => {
   const { page } = app;
   await nav("Letters").click();
-  await topbar().getByRole("button", { name: "Antigravity export (3)…" }).click();
+  await topbar().getByRole("button", { name: "Antigravity export (4)…" }).click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Not included (1)" })).toBeVisible();
+  await expect(dialog.getByText(/held back for the test set/)).toBeVisible();
   await dialog.getByRole("checkbox", { name: /I confirm these letters may be processed/ }).check();
   await dialog.getByRole("button", { name: "Export 3 letter(s)" }).click();
   await expect(dialog.getByText(/Exported 3 letter\(s\)/)).toBeVisible();
@@ -125,6 +139,17 @@ test("Antigravity: authorized export, then results import as raw drafts", async 
   await expect(letters().filter({ hasText: "Verified" })).toHaveCount(1);
 });
 
+test("held-out test letter: told to type it blind first, Gemini still offered", async () => {
+  const { page } = app;
+  await nav("Letters").click();
+  await heldOut().click();
+  await showTranscript();
+  await expect(page.getByText(/Held-out test letter: type it manually first/)).toBeVisible();
+  const panel = page.getByRole("region", { name: "Transcript" });
+  await expect(panel.getByRole("button", { name: "Type it manually" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Transcribe with Gemini…" })).toBeVisible();
+});
+
 test("Gemini: one authorized letter through the local stand-in", async () => {
   const { page } = app;
   await untranscribed().first().click();
@@ -143,10 +168,16 @@ test("Gemini: one authorized letter through the local stand-in", async () => {
 test("local transcription with the built-in model, then a correction", async () => {
   const { page } = app;
   const name = (await untranscribed().first().locator(".letter-sub").textContent())!;
-  await topbar().getByRole("button", { name: "Transcribe locally (1)" }).click();
+  // The built-in model reads English handwriting only: it is offered only after opting in.
+  await expect(topbar().getByRole("button", { name: /Transcribe locally/ })).toHaveCount(0);
+  await nav("Settings").click();
+  await page.getByRole("checkbox", { name: /experimental built-in model/ }).check();
+  await nav("Letters").click();
+  // The untranscribed letter and the held-out test letter (an AI draft takes it out of the test set).
+  await topbar().getByRole("button", { name: "Transcribe locally (2)" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".inline-warn")).toContainText("Built-in base model");
-  await expect(dialog.getByText(/Transcribed 1 letter\(s\), 1 page, \d+ lines?/)).toBeVisible({ timeout: 180_000 });
+  await expect(dialog.getByText(/Transcribed 2 letter\(s\), 2 pages, \d+ lines?/)).toBeVisible({ timeout: 180_000 });
   await closeResultDialog();
 
   await letters().filter({ hasText: name }).click();
@@ -165,7 +196,7 @@ test("local transcription with the built-in model, then a correction", async () 
   await page.getByRole("searchbox", { name: "Search letters" }).fill("Mahal kong");
   await expect(letters()).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Search letters" }).fill("");
-  await expect(letters()).toHaveCount(3);
+  await expect(letters()).toHaveCount(4);
 });
 
 test("dataset: status and an immutable snapshot", async () => {

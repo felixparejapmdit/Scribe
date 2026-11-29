@@ -102,6 +102,21 @@ pub fn lib(env: &Env) -> Library {
     library(&env.store).unwrap()
 }
 
+/// Gives the letter a writer group whose deterministic split is `want` ("train" lets tests send it
+/// to the cloud teacher: future test letters are held back from AI drafts).
+#[cfg(feature = "studio")]
+pub fn writer_with_split(env: &Env, letter: &str, want: &str) {
+    use scribe_core::dataset;
+    for i in 0..1000 {
+        let m = dataset::LetterMeta { writer_group: Some(format!("writer {i}")), ..Default::default() };
+        dataset::set_meta(&env.store, letter, &m, "tester").unwrap();
+        if dataset::planned_split(&env.store, letter).unwrap() == want {
+            return;
+        }
+    }
+    panic!("no writer group with split {want}");
+}
+
 pub fn page_ids(l: &LetterView) -> Vec<String> {
     l.pages.iter().map(|p| p.page_id.clone()).collect()
 }

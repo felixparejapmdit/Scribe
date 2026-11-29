@@ -18,7 +18,7 @@ export function ExchangeDialog({ letters, user, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.teacherEstimate(letters, false).then(setEst).catch((e) => setError(errorText(e)));
+    api.exchangeEstimate(letters, false).then(setEst).catch((e) => setError(errorText(e)));
   }, [letters]);
 
   async function exportBatch() {

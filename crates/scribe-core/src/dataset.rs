@@ -36,16 +36,40 @@ pub fn split_of_letter(store: &Store, letter: &str) -> Result<Option<String>> {
     Ok(store.conn.query_row("SELECT split FROM splits WHERE group_key = ?1", [group], |r| r.get(0)).optional()?)
 }
 
-/// Deterministic 80/10/10 assignment from the group key, made permanent on first use.
+/// Deterministic 80/10/10 rule from the group key.
+fn bucket(group: &str) -> &'static str {
+    let digest = Sha256::digest(group.as_bytes());
+    let n = u64::from_be_bytes(digest[..8].try_into().expect("8 bytes")) % 100;
+    if n < 80 {
+        "train"
+    } else if n < 90 {
+        "val"
+    } else {
+        "test"
+    }
+}
+
+/// The group's split, made permanent on first use.
 fn assign_split(store: &Store, group: &str) -> Result<String> {
     if let Some(s) = store.conn.query_row("SELECT split FROM splits WHERE group_key = ?1", [group], |r| r.get(0)).optional()? {
         return Ok(s);
     }
-    let digest = Sha256::digest(group.as_bytes());
-    let bucket = u64::from_be_bytes(digest[..8].try_into().expect("8 bytes")) % 100;
-    let split = if bucket < 80 { "train" } else if bucket < 90 { "val" } else { "test" };
+    let split = bucket(group);
     store.conn.execute("INSERT INTO splits (group_key, split) VALUES (?1, ?2)", [group, split])?;
     Ok(split.into())
+}
+
+/// The letter's split, or the one it will get. The rule is deterministic, so test letters are
+/// known before any machine draft exists and can be kept away from AI (blind references).
+pub fn planned_split(store: &Store, letter: &str) -> Result<String> {
+    let group = group_of(store, letter)?;
+    Ok(split_of_letter(store, letter)?.unwrap_or_else(|| bucket(&group).into()))
+}
+
+/// Makes the letter's split permanent now. Called before a letter's first cloud draft, so a later
+/// writer-group change cannot move AI-drafted handwriting into the test set.
+pub fn reserve_split(store: &Store, letter: &str) -> Result<String> {
+    assign_split(store, &group_of(store, letter)?)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -90,6 +114,37 @@ pub fn set_meta(store: &Store, letter: &str, m: &LetterMeta, by: &str) -> Result
         params![letter, norm(&m.writer_group), serde_json::to_string(&m.categories)?, m.training_allowed, by],
     )?;
     meta(store, letter)
+}
+
+/// A test reference must be typed blind: the latest human revision descends from a manual
+/// transcript (not from a review of a machine draft), and no machine draft of the letter existed
+/// before that manual transcript. Gemini stays available for every letter (owner clarification,
+/// 2026-11-30), so a letter drafted by AI first simply leaves the test set.
+pub fn has_blind_reference(store: &Store, letter: &str, version: i64) -> Result<bool> {
+    let latest: Option<i64> = store
+        .conn
+        .query_row(
+            "SELECT id FROM transcripts WHERE letter_id = ?1 AND origin = 'human'
+               AND letter_version IN (SELECT value FROM json_each(?2)) ORDER BY id DESC LIMIT 1",
+            params![letter, crate::transcript::same_pages_json(&store.conn, letter, version)?],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(latest) = latest else { return Ok(false) };
+    let (root, origin): (i64, String) = store.conn.query_row(
+        "WITH RECURSIVE chain(id, parent_id, origin) AS (
+             SELECT id, parent_id, origin FROM transcripts WHERE id = ?1
+             UNION ALL SELECT t.id, t.parent_id, t.origin FROM transcripts t JOIN chain c ON t.id = c.parent_id)
+         SELECT id, origin FROM chain WHERE parent_id IS NULL",
+        [latest],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let drafted_before: bool = store.conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM transcripts WHERE letter_id = ?1 AND origin IN ('teacher', 'student') AND id < ?2)",
+        params![letter, root],
+        |r| r.get(0),
+    )?;
+    Ok(origin == "human" && !drafted_before)
 }
 
 /// Latest human verdict for the letter's current version.
@@ -223,6 +278,10 @@ pub fn create_snapshot(store: &Store, by: &str) -> Result<SnapshotSummary> {
         let m = meta(store, &letter)?;
         let group = group_of(store, &letter)?;
         let split = assign_split(store, &group)?;
+        if split == "test" && !has_blind_reference(store, &letter, version)? {
+            exclude(&mut excluded, &letter, None, None, "test letter without a blind reference: a machine draft existed before it was typed, or it was corrected from one");
+            continue;
+        }
         if split != "test" && !m.training_allowed {
             exclude(&mut excluded, &letter, None, None, "no training permission");
             continue;

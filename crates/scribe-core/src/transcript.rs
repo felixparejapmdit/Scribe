@@ -29,7 +29,7 @@ pub fn same_pages_versions(conn: &Connection, letter: &str, version: i64) -> Res
 }
 
 /// The same list as JSON, for `letter_version IN (SELECT value FROM json_each(?))`.
-#[cfg(feature = "studio")]
+#[cfg(feature = "gemini")]
 pub(crate) fn same_pages_json(conn: &Connection, letter: &str, version: i64) -> Result<String> {
     Ok(serde_json::to_string(&same_pages_versions(conn, letter, version)?)?)
 }

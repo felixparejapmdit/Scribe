@@ -1,6 +1,6 @@
 # Rust production inference
 
-The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model.
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Its clarification (owner, 2026-11-30) fixes the order: the existing Gemini transcription stays the working engine until a custom-trained model passes independent evaluation, and the experimental English TrOCR base model is never the default engine.
 
 Original requirement: a local, offline Rust engine; investigate ONNX export and ONNX Runtime; justify any alternative runtime before adopting it; verify tokenizer and preprocessing parity against the Python reference; package versioned weights with checksums; no Python for end users; batch jobs, progress, cancellation, integrity checks and rollback.
 

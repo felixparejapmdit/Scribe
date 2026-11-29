@@ -5,11 +5,15 @@ import { api, errorText, type TeacherConfig, type TeacherSettings } from "./api"
 interface Props {
   dataRoot: string;
   onTeacherChange: (s: TeacherSettings) => void;
+  /** The embedded base model, if present; offered for local transcription only when opted in. */
+  builtinModel: string | null;
+  experimentalLocal: boolean;
+  onExperimentalLocal: (on: boolean) => void;
   /** Further sections (storage, backup) added by later milestones. */
   children?: ReactNode;
 }
 
-export function SettingsView({ dataRoot, onTeacherChange, children }: Props) {
+export function SettingsView({ dataRoot, onTeacherChange, builtinModel, experimentalLocal, onExperimentalLocal, children }: Props) {
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="settings">
@@ -35,13 +39,27 @@ export function SettingsView({ dataRoot, onTeacherChange, children }: Props) {
           </p>
         )}
       </section>
-      {__STUDIO__ && <CloudSettings onTeacherChange={onTeacherChange} />}
+      {__GEMINI__ && <CloudSettings onTeacherChange={onTeacherChange} />}
+      {builtinModel && (
+        <section className="card">
+          <h2>Local transcription (experimental)</h2>
+          <p className="muted">
+            The built-in model (<span className="mono">{builtinModel}</span>) is Microsoft's base model, trained on English handwriting only. It is not
+            the Tagalog model: on Tagalog letters it mostly writes English words. A specialized model replaces it only after training and independent
+            evaluation.
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={experimentalLocal} onChange={(e) => onExperimentalLocal(e.target.checked)} />
+            Offer Transcribe locally with the experimental built-in model
+          </label>
+        </section>
+      )}
       {children}
     </div>
   );
 }
 
-/** Studio only (directive Amendment 1): the production build has no cloud teacher. */
+/** Gemini: the working transcription engine until a trained model passes evaluation (owner clarification, 2026-11-30). */
 function CloudSettings({ onTeacherChange }: { onTeacherChange: (s: TeacherSettings) => void }) {
   const [settings, setSettings] = useState<TeacherSettings | null>(null);
   const [config, setConfig] = useState<TeacherConfig | null>(null);
@@ -87,7 +105,7 @@ function CloudSettings({ onTeacherChange }: { onTeacherChange: (s: TeacherSettin
 
   return (
     <section className="card">
-      <h2>Cloud reference transcription (pre-production)</h2>
+      <h2>Gemini transcription (cloud)</h2>
       {message && <p className="inline-ok">{message}</p>}
       {error && (
         <p className="inline-error" role="alert">
@@ -95,8 +113,9 @@ function CloudSettings({ onTeacherChange }: { onTeacherChange: (s: TeacherSettin
         </p>
       )}
       <p className="muted">
-        Used only in Scribe Studio, to draft reference transcriptions for the dataset with a Gemini batch or an Antigravity Desktop export. The
-        production app never uses it. Each batch needs your explicit approval, and only letters with approved boundaries can be sent.
+        Gemini transcribes approved letters in the cloud. It stays the working transcription engine until a specialized offline model passes
+        independent evaluation. Each batch needs your explicit approval, and only letters with approved boundaries can be sent.
+        {__STUDIO__ && " In Scribe Studio the same switch allows Antigravity Desktop exports for the dataset."}
       </p>
       <p className="inline-warn">
         Before enabling: confirm the organization and the letters' owners allow sending them to Google (the Gemini API, or Antigravity Desktop and
@@ -105,7 +124,7 @@ function CloudSettings({ onTeacherChange }: { onTeacherChange: (s: TeacherSettin
       </p>
       <label className="check">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        Allow sending approved letters to Gemini, or exporting them for Antigravity, after per-batch confirmation
+        Allow sending approved letters to Gemini{__STUDIO__ ? ", or exporting them for Antigravity," : ""} after per-batch confirmation
       </label>
       <div className="field-grid">
         {field("model", "Model ID")}
@@ -143,11 +162,10 @@ function CloudSettings({ onTeacherChange }: { onTeacherChange: (s: TeacherSettin
       </div>
       <p className="muted small">If Google reports "high demand" (HTTP 503), wait and try again, or choose another model ID listed in the Gemini documentation.</p>
 
-      <h3>API key (optional)</h3>
+      <h3>API key</h3>
       <p className="muted small">
-        {settings.key_source ? `A key is available from: ${settings.key_source}.` : "No key stored."} Scribe works without a key: Transcribe
-        locally uses the built-in model on this computer, and you can always type a transcript. A key is needed only to request Gemini reference
-        transcripts. Keys are kept in Windows Credential Manager, never in the Scribe database, logs or repository.
+        {settings.key_source ? `A key is available from: ${settings.key_source}.` : "No key stored."} Gemini transcription needs a key. Keys
+        are kept in Windows Credential Manager, never in the Scribe database, logs or repository.
       </p>
       <div className="row">
         <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste a Gemini API key" autoComplete="off" aria-label="Gemini API key" />

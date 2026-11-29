@@ -20,7 +20,7 @@ pub mod render;
 pub mod segment;
 pub mod storage;
 pub mod store;
-#[cfg(feature = "studio")]
+#[cfg(feature = "gemini")]
 pub mod teacher;
 #[cfg(feature = "studio")]
 pub mod training;

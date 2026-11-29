@@ -72,6 +72,8 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
   const [focusedLine, setFocusedLine] = useState<number | null>(null);
   /** Typing a transcript from scratch (no machine draft). */
   const [manual, setManual] = useState(false);
+  /** Held-out test letter: typed blind it stays in the test set; an AI draft first takes it out (Gemini stays available). */
+  const heldOut = letter.split === "test";
 
   const load = (select?: "newest") =>
     api
@@ -185,9 +187,19 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
           <div className="empty-transcript">
             <h3>No transcript for this version yet</h3>
             <p className="muted">
-              Transcribe locally runs on this computer with no key and nothing sent anywhere. A reviewer can also type the transcript
-              {__STUDIO__ ? ", and reference drafts can come from Gemini or Antigravity Desktop (cloud, only with authorization)." : "."}
+              {teacherEnabled
+                ? "Gemini transcribes it in the cloud, only after your authorization. "
+                : __GEMINI__
+                  ? "Turn on Gemini transcription in Settings to transcribe it in the cloud. "
+                  : ""}
+              A reviewer can also type it from the handwriting.
             </p>
+            {heldOut && (
+              <p className="inline-warn">
+                Held-out test letter: type it manually first to keep it in the blind test set. A Gemini or local draft made before that takes it out of the
+                test set.
+              </p>
+            )}
             {teacherEnabled && letter.approved && (
               <button className="primary" onClick={onOpenTeacher}>
                 Transcribe with Gemini…
@@ -195,7 +207,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
             )}
             {teacherEnabled && !letter.approved && <p className="muted small">Approve this letter's boundaries before sending it to Gemini.</p>}
             {onLocal && (
-              <button className="primary" onClick={onLocal}>
+              <button className={teacherEnabled ? "" : "primary"} onClick={onLocal}>
                 Transcribe locally
               </button>
             )}
@@ -232,6 +244,11 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                     ))}
                 </select>
               </label>
+              {teacherEnabled && letter.approved && (
+                <button onClick={onOpenTeacher} title="Send this letter to Gemini, after your authorization">
+                  Transcribe with Gemini…
+                </button>
+              )}
             </div>
             )}
             {selected?.note && !manual && <p className="muted small">Note: {selected.note}</p>}
@@ -358,14 +375,14 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
 }
 
 // localStorage can throw (private mode, blocked storage): treat as a convenience only.
-function localStorageGet(key: string) {
+export function localStorageGet(key: string) {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-function localStorageSet(key: string, value: string) {
+export function localStorageSet(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {

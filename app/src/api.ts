@@ -35,6 +35,10 @@ export interface LetterView {
   transcript: [string, string] | null;
   /** Versions with the same pages; their transcripts still apply. */
   text_versions: number[];
+  /** No human reference and no cloud draft awaiting review (unverified local drafts do not count). */
+  needs_reference: boolean;
+  /** Studio: the dataset split the letter has or will get; "test" letters get no AI drafts. */
+  split: string | null;
 }
 
 export interface TeacherConfig {
@@ -354,6 +358,8 @@ export const api = {
     invoke<RunReport>("teacher_run", { letters, purpose, grantedBy, includeTest }),
   cancelTeacher: () => invoke<void>("cancel_teacher"),
   checkTeacherConnection: (config: TeacherConfig) => invoke<string>("check_teacher_connection", { config }),
+  /** Like teacherEstimate, but future test letters are held back too (their references are typed blind). */
+  exchangeEstimate: (letters: string[], includeTest: boolean) => invoke<Estimate>("exchange_estimate", { letters, includeTest }),
   exchangeExport: (letters: string[], purpose: string, grantedBy: string, includeTest: boolean) =>
     invoke<ExportSummary>("exchange_export", { letters, purpose, grantedBy, includeTest }),
   exchangeImport: (dir: string) => invoke<ExchangeImportReport>("exchange_import", { dir }),

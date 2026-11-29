@@ -78,6 +78,9 @@ fn round_trip_stores_raw_drafts_with_provenance_and_is_idempotent() {
     let mut env = env();
     let ids = approved_letters(&mut env);
     teacher::set_enabled(&env.store, true).unwrap();
+    for id in &ids {
+        writer_with_split(&env, id, "train"); // future test letters are held back (see below)
+    }
     let out = exchange::export_batch(&env.store, &ids, "reference drafts", "Ana", false).unwrap();
     assert_eq!((out.letters, out.pages, out.lines), (2, 5, 60), "15 fixture lines per written page, none on the blank page");
 
@@ -153,4 +156,106 @@ fn round_trip_stores_raw_drafts_with_provenance_and_is_idempotent() {
     write_result(dir, "ag-9999", vec![]);
     let err = exchange::import_results(&env.store, dir).unwrap_err();
     assert!(err.to_string().contains("belongs to batch"), "{err}");
+}
+
+#[test]
+fn future_test_letters_are_held_back_before_any_snapshot_and_exported_splits_are_fixed() {
+    let mut env = env();
+    let ids = approved_letters(&mut env);
+    teacher::set_enabled(&env.store, true).unwrap();
+    writer_with_split(&env, &ids[0], "train");
+    writer_with_split(&env, &ids[1], "test");
+    let split = |env: &Env, id: &str| lib(env).letters.into_iter().find(|l| l.id == id).unwrap().split;
+    assert_eq!(split(&env, &ids[1]).as_deref(), Some("test"), "the Letters list shows the split a letter will get");
+    assert_eq!(dataset::split_of_letter(&env.store, &ids[1]).unwrap(), None, "no snapshot has assigned it yet");
+
+    let err = exchange::export_batch(&env.store, &ids, "reference drafts", "Ana", false).unwrap_err();
+    assert!(err.to_string().contains("test set"), "{err}");
+    let est = teacher::estimate_for_dataset(&env.store, &ids, false).unwrap();
+    assert_eq!(est.eligible, [ids[0].clone()]);
+    assert!(est.blocked[0].reason.contains("without AI drafts"), "{:?}", est.blocked);
+    let gemini = teacher::estimate(&env.store, &ids, false).unwrap();
+    assert_eq!(gemini.eligible, ids, "Gemini stays available for every letter (owner clarification, 2026-11-30)");
+
+    exchange::export_batch(&env.store, &ids[..1], "reference drafts", "Ana", false).unwrap();
+    assert_eq!(dataset::split_of_letter(&env.store, &ids[0]).unwrap().as_deref(), Some("train"), "fixed at export");
+    let moved = dataset::LetterMeta { writer_group: Some("someone else".into()), ..Default::default() };
+    let err = dataset::set_meta(&env.store, &ids[0], &moved, "Ana").unwrap_err();
+    assert!(err.to_string().contains("fixed"), "an AI-drafted letter cannot be regrouped into the test set: {err}");
+}
+
+#[test]
+fn a_test_reference_counts_only_when_typed_blind() {
+    let mut env = env();
+    let ids = approved_letters(&mut env);
+    let letter = |env: &Env, id: &str| lib(env).letters.into_iter().find(|l| l.id == id).unwrap();
+    let typed = |env: &Env, id: &str| transcript::Transcript {
+        pages: letter(env, id)
+            .pages
+            .iter()
+            .map(|p| transcript::PageText { page_id: p.page_id.clone(), lines: vec![transcript::Line { text: "Mahal kong Ina,".into(), uncertain: vec![] }] })
+            .collect(),
+    };
+    let blind = |env: &Env, id: &str| dataset::has_blind_reference(&env.store, id, letter(env, id).version).unwrap();
+    let db = rusqlite::Connection::open(env.store.root().join("db/scribe.sqlite")).unwrap();
+    let draft = |id: &str, t: &transcript::Transcript| {
+        db.execute(
+            "INSERT INTO transcripts (letter_id, letter_version, origin, model_id, body, review_status)
+             SELECT id, current_version, 'teacher', 'gemini-test', ?2, 'raw' FROM letters WHERE id = ?1",
+            [id, &serde_json::to_string(t).unwrap()],
+        )
+        .unwrap();
+        db.last_insert_rowid()
+    };
+    assert!(!blind(&env, &ids[0]), "no reference yet");
+
+    // Typed by hand first, then verified: blind.
+    let manual = transcript::manual(&env.store, &ids[0], &typed(&env, &ids[0]), "Ana").unwrap();
+    transcript::review(&env.store, manual, &typed(&env, &ids[0]), "verified", "Ana", None).unwrap();
+    assert!(blind(&env, &ids[0]));
+    // A later Gemini draft does not matter, unless the reference is then taken from it.
+    let later = draft(&ids[0], &typed(&env, &ids[0]));
+    assert!(blind(&env, &ids[0]), "the reference still comes from the hand-typed text");
+    transcript::review(&env.store, later, &typed(&env, &ids[0]), "verified", "Ana", None).unwrap();
+    assert!(!blind(&env, &ids[0]), "the newest reference was verified from a machine draft");
+
+    // A machine draft existed before the hand-typed text: not blind.
+    draft(&ids[1], &typed(&env, &ids[1]));
+    transcript::manual(&env.store, &ids[1], &typed(&env, &ids[1]), "Ana").unwrap();
+    assert!(!blind(&env, &ids[1]));
+}
+
+#[test]
+fn only_human_references_and_unreviewed_cloud_drafts_count_as_a_reference() {
+    let mut env = env();
+    let ids = approved_letters(&mut env);
+    teacher::set_enabled(&env.store, true).unwrap();
+    writer_with_split(&env, &ids[0], "train");
+    let needs = |env: &Env| lib(env).letters.into_iter().find(|l| l.id == ids[0]).unwrap().needs_reference;
+    assert!(needs(&env), "a new letter needs a reference");
+
+    // An unverified local-model draft does not count.
+    let db = rusqlite::Connection::open(env.store.root().join("db/scribe.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO transcripts (letter_id, letter_version, origin, model_id, body, review_status)
+         SELECT id, current_version, 'student', 'placeholder', '{\"pages\":[]}', 'raw' FROM letters WHERE id = ?1",
+        [&ids[0]],
+    )
+    .unwrap();
+    assert!(needs(&env), "a local draft is not a reference");
+
+    // A cloud draft awaiting review counts; once a reviewer rejects it, the letter needs a reference again.
+    let out = exchange::export_batch(&env.store, &ids[..1], "reference drafts", "Ana", false).unwrap();
+    let dir = Path::new(&out.dir);
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+    let version = manifest["letters"][0]["version"].clone();
+    write_result(dir, &out.batch, vec![json!({ "letter": ids[0], "version": version, "pages": result_pages(&[15, 15, 0]) })]);
+    exchange::import_results(&env.store, dir).unwrap();
+    assert!(!needs(&env), "a cloud draft awaiting review");
+    let draft = transcript::history(&env.store, &ids[0]).unwrap().into_iter().find(|t| t.origin == "teacher").unwrap();
+    let rejected = transcript::review(&env.store, draft.id, &draft.transcript, "rejected", "Ana", None).unwrap();
+    assert!(needs(&env), "a rejected draft is not a reference");
+    let rejected = transcript::get(&db, rejected).unwrap();
+    transcript::review(&env.store, rejected.id, &rejected.transcript, "verified", "Ana", None).unwrap();
+    assert!(!needs(&env), "a verified transcript is the reference");
 }

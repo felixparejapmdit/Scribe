@@ -1,6 +1,8 @@
 # MASTER PROJECT DIRECTIVE: BUILD A TAGALOG HANDWRITTEN LETTER TRANSCRIPTION SYSTEM
 
 > **Amendment 1 (owner, 2026-11-29)**, at the end of this file, takes precedence over any conflicting requirement below and in every other project document.
+>
+> **Clarification of Amendment 1 (owner, 2026-11-30)**, after it, governs how Amendment 1 is carried out: the working Gemini transcription is kept until a custom-trained model passes independent evaluation.
 
 ## ROLE
 
@@ -568,3 +570,66 @@ The final production application must be lightweight, self-contained, and capabl
 Near-100% accuracy is the target, not an assumed or guaranteed result. Actual accuracy must be demonstrated through independent evaluation.
 
 Update the existing project plan, architecture, technical documentation, and development milestones to reflect this revised workflow. This adjustment must take precedence over any conflicting requirements in the previous documentation.
+
+# CLARIFICATION OF AMENDMENT 1 (OWNER, 2026-11-30)
+
+Recorded verbatim as supplied by the owner. The owner's problem report and the investigation it requested are in TASKS.md ("Gemini restoration investigation — 2026-11-30").
+
+## Clarification of My Original Intent
+
+My instruction was to introduce a separate pre-production AI training pipeline, not to immediately remove or replace the existing working Gemini transcription functionality.
+
+The existing application should continue working correctly throughout the development and AI training phases.
+
+## Correct Implementation Sequence
+
+### Phase 1 — Restore Existing Functionality
+
+Restore and validate the previously working Gemini-based handwritten Tagalog transcription.
+
+### Phase 2 — Dataset Preparation
+
+Use Antigravity Desktop to analyze authorized handwritten documents, PDFs, and images.
+
+Generate a structured OCR dataset and ensure all transcription labels are human-verified.
+
+### Phase 3 — AI Training
+
+Evaluate and select a suitable lightweight Vision-Language AI model.
+
+Fine-tune the selected model using our verified handwritten Tagalog dataset.
+
+Respect the NVIDIA RTX 3070 Laptop GPU with 8 GB VRAM and existing storage limitations.
+
+### Phase 4 — Model Evaluation
+
+Evaluate the trained model using independent, previously unseen handwritten Tagalog documents.
+
+Target:
+
+- Character Error Rate (CER) of 1% or lower.
+- Word Error Rate (WER) of 3% or lower.
+- Accurate recognition of legible names, dates, and numbers.
+- Zero fabricated passages.
+
+These are required evaluation targets, not assumed training results.
+
+### Phase 5 — Production Integration
+
+Only after the custom-trained model passes all approved evaluation and integration requirements should it replace Gemini as the production transcription engine.
+
+Embed the validated model into the Rust production build and ensure fully offline inference.
+
+The production application must not require Gemini API, Antigravity Desktop, Python training dependencies, or internet access.
+
+## Important Restrictions
+
+- Do not remove working functionality prematurely.
+- Do not silently switch between transcription engines.
+- Do not treat the pretrained English TrOCR model as our final trained Tagalog AI.
+- Do not perform a destructive Git reset.
+- Do not delete existing models, datasets, documents, or credentials.
+- Do not transmit confidential documents to external services without authorization.
+- Do not claim that AI training is complete without actual model artifacts and independent evaluation results.
+
+The objective is to preserve the working application while independently developing our specialized Tagalog AI model for the final offline production release.

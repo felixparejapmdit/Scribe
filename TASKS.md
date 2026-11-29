@@ -35,6 +35,7 @@ Record commands, results, regressions, disk delta, risks and approval at every g
 8. ~~"Near-100%"~~: decided 2026-11-29. Strict CER ≤ 1% on unseen letters, plus the additional metrics in docs/MODEL_GRADUATION.md; test references typed by authorized human reviewers.
 9. ~~Vision-language model downloads~~: Qwen3-VL-2B-Instruct and PaddleOCR-VL approved 2026-11-29 with storage limits; Qwen2.5-VL-3B excluded. No `peft` approval is needed any more: LoRA is written in `training/scribe_train/vlm.py` (tested), and both models run without torchvision.
 10. ~~Approval of the M11–M15 plan~~: M11 and M12 approved and started on 2026-11-29. M13–M15 still need approval at their gates (items 7–9).
+11. ~~Phase 1 restoration~~: approved 2026-11-30 with Option B ("yes approve, use option B") and implemented. Still open: the owner runs one authorized letter and judges Gemini's output, choosing a model in Settings that answers (see the record below).
 
 ## Milestone 1 record — 2026-11-28
 
@@ -158,6 +159,83 @@ The owner reported English words instead of Tagalog from the built-in model. It 
 - Python metric tests: 3 passed.
 - `npx tsc --noEmit`: pass.
 - `npm run e2e`: 14 passed.
+
+## Phase 1 restoration, Option B — 2026-11-30
+
+The owner approved the restoration plan with Option B ("yes approve, use option B"). Nothing was reset or deleted; all transcripts, runs, authorizations, settings and the key are unchanged.
+
+**What changed:**
+- **Builds:** a new `gemini` feature carries the Gemini code (teacher, commands, HTTPS client, Credential Manager). `studio` includes it.
+  - The production build is now `--no-default-features --features gemini` (`npm run production:dev`, `production:build` and `e2e:production`).
+  - `--no-default-features` alone stays the Phase 5 offline target and is still checked by `m12_production`.
+  - The UI flag `__GEMINI__` is on in both apps; `--mode production-offline` turns it off for Phase 5.
+- **Settings:** "Gemini transcription (cloud)" appears in both apps, with the stored key. The Antigravity wording appears only in Studio.
+- **Gemini on every approved letter:** the toolbar's **Gemini batch** counts letters without a human reference, and the Transcript tab has **Transcribe with Gemini…** in the revision bar even when drafts exist.
+- **Experimental TrOCR is opt-in:** Settings → **Local transcription (experimental)**. Without the opt-in, **Transcribe locally** appears only for an approved trained model.
+- **Test-letter rule revised:**
+  - Gemini is no longer held back for future test letters. Only the locked test set needs the separate approval, as before 2026-11-30.
+  - Antigravity dataset exports still hold back future test letters (`teacher::estimate_for_dataset`) and fix their splits.
+  - Snapshots and graduation keep a test letter only with a blind reference (`dataset::has_blind_reference`).
+  - The review screen shows a note on test letters instead of hiding drafts.
+
+**Validation:**
+- Text-only connection checks (`examples/gemini_check`; no letter sent, key not printed): the key is valid, and Google lists 38 models for it.
+- `gemini-3.8-flash`, the configured model, answered **HTTP 503 "high demand"**, the same failure as 7 of the 8 recorded runs.
+- `gemini-3.7-flash` and `gemini-3.5-flash` timed out; `gemini-3.6-flash` and `gemini-flash-latest` gave 503.
+- `gemini-pro-latest` and `gemini-3.1-pro-preview` gave **429 "exceeded your current quota, please check your plan and billing"**, which suggests the key has no paid quota for those models. `gemini-2.5-pro` is closed to new users.
+- **`gemini-3-flash-preview` and `gemini-3.1-flash-lite` answered.** The model choice stays with the owner (Settings → Model ID), and the owner judges Gemini's output on one authorized letter.
+
+**Tests:**
+- New: `m11::a_test_reference_counts_only_when_typed_blind`.
+- Updated: `m11` (Gemini available for future test letters, dataset estimate holds them back); `m6` (a missing baseline is now a letter without a Gemini draft); `m3`, which now runs in the interim production build too.
+- `cargo test --workspace`: 64 passed. `--no-default-features --features gemini`: 45 passed. `--no-default-features`: 37 passed.
+- Clippy: 0 warnings in all three configurations. `tsc`: pass.
+- End-to-end results: see the closing report of 2026-11-30.
+
+## Gemini restoration investigation — 2026-11-30
+
+The owner reported three problems after the Antigravity and training adjustment:
+- handwritten Tagalog transcription stopped working;
+- the Gemini settings disappeared;
+- the app now uses the experimental TrOCR model.
+
+This was a read-only investigation of git history, database metadata and the running process. No letter content was read.
+
+| Finding | Evidence |
+|---|---|
+| The app in use is the production build | The running window is "Scribe" from `target\debug`, started with `npm run production:dev`, which the run instructions of 2026-11-30 offered. M12 (commit 1020a6a, 2026-11-29 17:04) compiles that build without Gemini: no teacher code, no cloud section in Settings and no Gemini buttons. Scribe Studio (`npm run tauri dev`) still has all of it |
+| Gemini left the production build too early | M12 applied Amendment 1 §3 (production without Gemini) to the build in use now, not only to the final release. The clarification keeps Gemini until Phase 4 passes |
+| The experimental TrOCR became one click away | Commit 8b1c94a (2026-11-29 16:22) offered "Transcribe locally" with the unmodified English base model when no trained model exists, and relabelled the key as optional ("Scribe works without a key") |
+| In Studio, Gemini disappears once any draft exists | The Gemini batch button and "Transcribe with Gemini…" were offered only for letters with no transcript at all. Both active letters now have local TrOCR drafts, so neither was offered Gemini. This rule dates from M3; the toolbar part is fixed in the uncommitted change of 2026-11-30 |
+| The Gemini configuration and key are intact | Model `gemini-3.8-flash`, endpoint `https://generativelanguage.googleapis.com`, timeout 180 s, 3 attempts, 2 s backoff, cloud switch on, prompt `tagalog-verbatim-v1`, pages sent 1600 px wide. The key is present in Windows Credential Manager (`gemini-api-key.Scribe`; not read). The request code is unchanged since commits fe1a857 and bed728e (2026-11-28); M12 changed only visibility |
+| Gemini call history | 8 authorized single-letter runs, local time 2026-11-28 22:22 to 2026-11-29 19:43. 7 failed at Google: 4 with HTTP 503 "high demand" and 3 timeouts after 3 attempts. 1 succeeded (2026-11-29 01:45; 1,319 input and 465 output tokens). Reviewer VibeCoder marked that draft **rejected** 2 minutes later, and the letter was later retired by a segmentation edit. No Gemini transcript in this database was verified or corrected |
+| Nothing was lost | All 9 transcript revisions, 8 runs, 8 authorizations, the settings and the key remain; these tables are append-only |
+| The uncommitted change conflicts with the clarification | The 2026-11-30 hold-back of future test letters also blocks Gemini on them (about 1 letter in 10), which would remove working functionality |
+
+The documentation now records the owner's clarification (PROJECT_DIRECTIVE.md), the corrected sequence and the proposed Phase 1 restoration (PROJECT_PLAN.md), and the Phase 4 targets (docs/MODEL_GRADUATION.md). No code was changed by this investigation.
+
+## Export eligibility and blind test letters — 2026-11-30
+
+Two gaps found before the first real Antigravity batch, both fixed:
+
+1. **Letters with only unverified machine drafts could not be exported.** The Antigravity and Gemini buttons counted only letters with no transcript at all, so a letter with an English placeholder draft or a rejected Gemini draft was never offered. Now a letter needs a reference unless it has a human verified, corrected or ambiguous transcript, or a cloud draft still awaiting review (`LetterView.needs_reference`).
+2. **Test letters could get AI drafts.** Splits were assigned only at snapshot time, after verification, so any exported letter could later land in the test set. The split rule is a deterministic hash, so `dataset::planned_split` now knows the split in advance.
+   - Future test letters are held back from Antigravity, Gemini and the Letters toolbar's local transcription.
+   - They show a **Test** badge, and their review screen offers only manual typing; any older machine drafts are hidden, with a warning.
+   - `teacher::authorize` and `exchange::export_batch` fix each sent letter's split (`dataset::reserve_split`), which also locks its writer group.
+   - Sending a test letter still needs the separate `include_test` approval, which is meant for a comparison baseline after the blind reference exists.
+
+**Tests:**
+- New: `m11::future_test_letters_are_held_back_before_any_snapshot_and_exported_splits_are_fixed` and `m11::only_human_references_and_unreviewed_cloud_drafts_count_as_a_reference`.
+- Updated: `m10_e2e` now sets splits first, types the test letter blind, then runs the separately approved Gemini baseline. `m3` and `m11` fixture letters get training-split writer groups. The Studio Playwright spec has a fourth synthetic letter, and checks the held-back letter in the export dialog and its manual-only review screen.
+
+**Results:**
+- `cargo test --workspace`: 63 passed.
+- `--no-default-features`: 37 passed.
+- Clippy: 0 warnings on both builds.
+- `tsc`: pass.
+- `npm run e2e`: 15 passed (5 production + 10 Studio).
+- In one earlier run, the Studio import step timed out waiting for the import dialog. It did not recur in three later runs.
 
 ## Stages A–D started — 2026-11-29
 

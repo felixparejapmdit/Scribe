@@ -8,8 +8,8 @@ use tauri::State;
 #[derive(serde::Serialize)]
 pub struct LetterTranscripts {
     history: Vec<TranscriptRecord>,
-    /// Cloud teacher runs, including failures (Studio only).
-    #[cfg(feature = "studio")]
+    /// Gemini runs, including failures (builds with Gemini).
+    #[cfg(feature = "gemini")]
     runs: Vec<scribe_core::teacher::RunSummary>,
 }
 
@@ -17,7 +17,7 @@ fn letter_transcripts_of(state: &AppState, letter: &str) -> Cmd<LetterTranscript
     with_store(state, |s| {
         Ok(LetterTranscripts {
             history: transcript::history(s, letter)?,
-            #[cfg(feature = "studio")]
+            #[cfg(feature = "gemini")]
             runs: scribe_core::teacher::runs(s, letter)?,
         })
     })

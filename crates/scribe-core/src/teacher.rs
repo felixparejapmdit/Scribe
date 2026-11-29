@@ -203,11 +203,44 @@ pub(crate) fn approved_letter(store: &Store, id: &str) -> Result<std::result::Re
     Ok(Ok(Eligible { id: id.to_owned(), version, pages: serde_json::from_str(&pages)? }))
 }
 
-fn is_test_letter(store: &Store, id: &str) -> Result<bool> {
-    crate::dataset::split_of_letter(store, id).map(|s| s.as_deref() == Some("test"))
+/// The locked test set (M4, letters already assigned "test"): sending one needs a separate approval.
+/// With `planned` (Antigravity dataset drafts only), letters whose deterministic split will be "test"
+/// count too, so their references are typed blind. Gemini itself stays available for every other
+/// letter (owner clarification, 2026-11-30). The production build has no dataset, so nothing is held.
+fn is_test_letter(store: &Store, id: &str, planned: bool) -> Result<bool> {
+    #[cfg(feature = "studio")]
+    {
+        let split = if planned { Some(crate::dataset::planned_split(store, id)?) } else { crate::dataset::split_of_letter(store, id)? };
+        Ok(split.as_deref() == Some("test"))
+    }
+    #[cfg(not(feature = "studio"))]
+    {
+        let _ = (store, id, planned);
+        Ok(false)
+    }
 }
 
+const LOCKED_TEST: &str = "letter is in the locked test set; sending it needs a separate approval";
+const TEST_HELD_BACK: &str = "held back for the test set: authorized reviewers type it without AI drafts (sending it needs a separate approval)";
+
+/// Fixes the splits of letters about to get a dataset draft (see dataset::reserve_split).
+#[cfg(feature = "studio")]
+pub(crate) fn reserve_splits(store: &Store, letters: &[String]) -> Result<()> {
+    letters.iter().try_for_each(|id| crate::dataset::reserve_split(store, id).map(drop))
+}
+
+/// Gemini batches: every approved letter except the locked test set.
 pub fn estimate(store: &Store, letters: &[String], include_test: bool) -> Result<Estimate> {
+    estimate_with(store, letters, include_test, false)
+}
+
+/// Antigravity dataset drafts: future test letters are held back as well.
+#[cfg(feature = "studio")]
+pub fn estimate_for_dataset(store: &Store, letters: &[String], include_test: bool) -> Result<Estimate> {
+    estimate_with(store, letters, include_test, true)
+}
+
+fn estimate_with(store: &Store, letters: &[String], include_test: bool, planned: bool) -> Result<Estimate> {
     let cfg = TeacherConfig::load(store)?;
     let mut est = Estimate {
         endpoint: cfg.endpoint(),
@@ -220,10 +253,9 @@ pub fn estimate(store: &Store, letters: &[String], include_test: bool) -> Result
     for id in letters {
         match approved_letter(store, id)? {
             Err(reason) => est.blocked.push(Blocked { letter_id: id.clone(), reason }),
-            Ok(_) if !include_test && is_test_letter(store, id)? => est.blocked.push(Blocked {
-                letter_id: id.clone(),
-                reason: "letter is in the locked test set; sending it needs a separate approval".into(),
-            }),
+            Ok(_) if !include_test && is_test_letter(store, id, planned)? => {
+                est.blocked.push(Blocked { letter_id: id.clone(), reason: (if planned { TEST_HELD_BACK } else { LOCKED_TEST }).into() })
+            }
             Ok(l) => {
                 for p in &l.pages {
                     let (w, h) = store.page_size(&p.page_id)?;

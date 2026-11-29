@@ -8,5 +8,7 @@ export default defineConfig({
   fullyParallel: false,
   timeout: 240_000,
   expect: { timeout: 30_000 },
+  // A stuck click fails while the window is still open, so the failure hook can capture it.
+  use: { actionTimeout: 60_000 },
   reporter: [["list"]],
 });

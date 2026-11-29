@@ -13,7 +13,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-pdfium.ps1   #
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-model.ps1    # embedded model placeholder (~1.3 GB); M15 stages the graduated model instead
 python scripts/notices.py                         # regenerate THIRD_PARTY_NOTICES.md (review flagged licences)
 cargo test --workspace                            # Studio build
-cargo test --workspace --no-default-features      # production build (m12_production: no network code, offline workflow)
+cargo test --workspace --no-default-features --features gemini   # production build until Phase 5 (Gemini is its working engine)
+cargo test --workspace --no-default-features      # Phase 5 target (m12_production: no network code, offline workflow)
 cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests
 cd app
@@ -34,7 +35,7 @@ The installer is per-user NSIS. It contains `scribe-app.exe`, `pdfium.dll`, `lic
 | 2 | Offline operation | Local transcription runs with cloud transcription disabled and no network (asserted in `m10_e2e`; repeat by hand with the network off) |
 | 3 | Clean-machine install | On a Windows 11 machine or VM that has never had Rust, Node or Python: install, import a PDF, view pages, back up, restore, uninstall. Confirm the data folder is kept on uninstall |
 | 4 | Graduated embedded model | The model embedded in the installer has a **passing** graduation report on independent, previously unseen, human-verified documents against the owner-set thresholds (near-100% target), is approved by an administrator, and its embedded files match the report's checksums |
-| 4a | Production separation | `cargo test --workspace --no-default-features` passes (m12_production: no HTTP, TLS or credential crate in the dependency graph; offline production workflow). The released `scribe-app.exe` contains no `generativelanguage.googleapis.com`, `x-goog-api-key`, `gemini-api-key`, `train.py` or Studio command names (`exchange_export`, `start_training`). It transcribes with networking disabled |
+| 4a | Production separation | Until Phase 5 the production build keeps Gemini by owner decision (Option B, 2026-11-30), and has no Antigravity, dataset or training code. For the Phase 5 release: `cargo test --workspace --no-default-features` passes (m12_production: no HTTP, TLS or credential crate in the dependency graph; offline production workflow), the released `scribe-app.exe` contains no `generativelanguage.googleapis.com`, `x-goog-api-key`, `gemini-api-key`, `train.py` or Studio command names (`exchange_export`, `start_training`), and it transcribes with networking disabled |
 | 4b | Performance and reliability | Latency per page, peak RAM and disk within the agreed budget on the target machine; batch transcription of the test set completes without errors |
 | 5 | Runtime parity | `training/parity.py` on the release candidate model: disagreement CER ≤ 1% |
 | 6 | Backup and restore | Back up to another drive, restore into an empty folder, open it, compare letters and transcripts |

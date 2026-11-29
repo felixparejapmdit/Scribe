@@ -1,6 +1,6 @@
 # Claude Code kickoff
 
-The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Preserve the existing Rust application; audit before selecting frameworks.
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Its clarification (owner, 2026-11-30) fixes the order: the existing Gemini transcription stays the working engine until a custom-trained model passes independent evaluation, and the experimental English TrOCR base model is never the default engine. Preserve the existing Rust application; audit before selecting frameworks.
 
 Act as principal Rust architect, ML engineer, computer vision specialist, UI/UX designer and QA engineer. Read all supplied documentation. Build Scribe according to the owner directive, not the previous web/PWA plan. First inspect the existing Rust repository, framework, UI, build, PDF handling, persistence and AI components. Do not assume they exist or rewrite them.
 

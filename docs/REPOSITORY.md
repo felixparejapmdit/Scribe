@@ -62,7 +62,7 @@ Hooks are local and can be skipped, so they are a safety net, not a guarantee. N
 
 - Studio, `training/` and the model cache are the pre-production environment (directive Amendment 1).
 - The production installer bundles only `models/builtin/`. Until M15 that is the unvalidated placeholder; after M15, only the graduated, approved and optimized model.
-- The production build has no download, network, teacher or training code (`cargo test --workspace --no-default-features`, `tests/m12_production.rs`). It never needs Python.
+- The production build has no download, training or Studio code, and never needs Python. Until Phase 5 it keeps Gemini as its working engine (owner clarification, 2026-11-30); the Phase 5 build has no network or teacher code (`cargo test --workspace --no-default-features`, `tests/m12_production.rs`).
 
 ## Backups outside GitHub
 

@@ -75,6 +75,34 @@ Milestones 1–10 built the components. The amendment orders the remaining work 
 | 14 | Train to target | Fine-tune, evaluate on locked unseen test documents, fix data and retrain until the owner-set thresholds pass (near-100% target, e.g. strict CER ≤ 1%). Optimize for local inference (quantization, optional GPU). Every iteration recorded |
 | 15 | Embed and release | The graduated model is staged into the production installer with checksums. Parity ≤ 1%, performance and memory budget, reliability, clean-machine install and owner sign-off. Only then is the production build deployed |
 
+### Corrected implementation sequence (owner clarification, 2026-11-30)
+
+The owner clarified Amendment 1 (PROJECT_DIRECTIVE.md): the training pipeline is built beside the working application and does not replace Gemini early. This order governs the stages below.
+
+| Phase | Scope | Maps to | Status |
+|---|---|---|---|
+| 1. Restore existing functionality | Gemini-based handwritten Tagalog transcription working again in the application the owner uses, with its Settings section and the key in Windows Credential Manager. The experimental TrOCR is never the default, and engines never switch silently | — | **Implemented 2026-11-30 (Option B):** Gemini is back in the production build and offered on every approved letter, and the TrOCR is opt-in. The key works; validation by the owner on one letter is pending (TASKS.md) |
+| 2. Dataset preparation | Antigravity Desktop drafts on authorized documents; every label human-verified | Stage A, M4, M11 | Tools ready; waiting on verified lines |
+| 3. AI training | Select and fine-tune a lightweight VLM within the RTX 3070 Laptop's 8 GB of VRAM and the storage limits | Stages B–C, M13–M14 | Tools built; smoke-tested on synthetic data only |
+| 4. Model evaluation | Independent, previously unseen letters: CER ≤ 1%, WER ≤ 3%, legible names, dates and numbers correct, zero fabricated passages (docs/MODEL_GRADUATION.md) | M6 | Not started: needs verified test letters |
+| 5. Production integration | Only then does the trained model replace Gemini as the production engine: embedded in the Rust build, fully offline, with no Gemini, Antigravity, Python or internet | Stage D, M15 | Not started |
+
+**Phase 1 restoration plan (approved 2026-11-30 with Option B, implemented the same day):**
+1. **Today, with no code change:** use Scribe Studio (`npm run tauri dev`). Its Settings page still has the Gemini section, the stored key and the configured model.
+2. **Gemini in the application the owner uses, until Phase 4 passes.** Owner decision between two options:
+   - **Option A:** Scribe Studio is the working application, and the production build stays unreleased until Phase 5.
+   - **Option B:** the Gemini engine, its Settings section and the Credential Manager key go back into the production build as its interim engine, and are removed only in Phase 5.
+3. **Gemini is offered on every approved letter**, also when local or earlier drafts exist. Each run still needs its explicit authorization.
+4. **The experimental TrOCR placeholder becomes an explicit, off-by-default option**, labelled experimental and never the default. Every transcript already records the engine that produced it.
+5. **The 2026-11-30 test-letter rule is revised so that it blocks no working function.**
+   - Gemini stays available for every letter.
+   - A letter that gets an AI draft before its blind reference leaves the blind test pool, and snapshots then skip it from the test split.
+   - The Antigravity dataset export keeps holding back test letters.
+6. **Validation:** a text-only connection check that sends no letter, then one owner-authorized letter run by the owner, who judges the output. Google's 503 and timeout errors are capacity limits on Google's side. If they persist, the owner can pick another Gemini model in Settings (configurable since M3).
+7. **Preservation:** no reset and no deletion. Transcripts, runs, authorizations, settings and the key stay as they are.
+
+**Restrictions:** no premature removal of working functions; no silent switch between engines; the pretrained English TrOCR is not the Tagalog model; no destructive Git reset; no deletion of models, datasets, documents or credentials; no transfer of confidential documents without authorization; no claim of completed training without model artifacts and independent evaluation results.
+
 ### Revised AI plan (owner-approved 2026-11-29)
 
 **Why the base model failed on real letters** (investigated on synthetic data; evidence in TASKS.md):

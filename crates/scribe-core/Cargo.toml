@@ -31,14 +31,17 @@ candle-transformers = { version = "=0.11.1", default-features = false }
 
 [features]
 default = ["studio"]
-# Pre-production tools (directive Amendment 1, M12): Gemini teacher, Antigravity exchange, dataset
-# snapshots, training, model registry and graduation. The production build is `--no-default-features`:
-# it has no network, credential, training or teacher code and transcribes only with the embedded model.
-studio = ["dep:ureq", "dep:base64", "dep:keyring"]
+# Gemini transcription: the working engine until a trained model passes Phase 4 (owner clarification,
+# 2026-11-30). The interim production build is `--no-default-features --features gemini`; in Phase 5 it
+# becomes `--no-default-features`, with no network, credential or teacher code (tests/m12_production.rs).
+gemini = ["dep:ureq", "dep:base64", "dep:keyring"]
+# Pre-production tools (directive Amendment 1, M12): Antigravity exchange, dataset snapshots, training,
+# model registry and graduation, plus Gemini.
+studio = ["gemini"]
 
 [[example]]
 name = "gemini_check"
-required-features = ["studio"]
+required-features = ["gemini"]
 
 [dev-dependencies]
 tempfile = "3"
