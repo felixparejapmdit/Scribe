@@ -12,16 +12,21 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 mod model_cmds;
 mod review;
+/// Pre-production tools (directive Amendment 1): not compiled into the production build.
+#[cfg(feature = "studio")]
+mod studio_cmds;
 
 struct AppState {
     store: Mutex<Store>,
     last_scan: Mutex<Option<ScanPreview>>,
     cancel_import: AtomicBool,
+    #[cfg(feature = "studio")]
     cancel_teacher: AtomicBool,
     cancel_local: AtomicBool,
     /// Loaded local model, kept between batches.
     student: Mutex<Option<scribe_core::infer::Student>>,
     /// The running training process, if any.
+    #[cfg(feature = "studio")]
     training: Mutex<Option<(i64, std::process::Child)>>,
 }
 
@@ -218,7 +223,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let root = Store::default_root();
-            let store = match Store::open(&root).and_then(|s| scribe_core::training::recover(&s).map(|_| s)) {
+            let opened = Store::open(&root);
+            #[cfg(feature = "studio")]
+            let opened = opened.and_then(|s| scribe_core::training::recover(&s).map(|_| s));
+            let store = match opened {
                 Ok(s) => s,
                 Err(e) => {
                     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -242,9 +250,11 @@ Nothing was changed. Check that the folder exists and is accessible, or set SCRI
                 store: Mutex::new(store),
                 last_scan: Mutex::new(None),
                 cancel_import: AtomicBool::new(false),
+                #[cfg(feature = "studio")]
                 cancel_teacher: AtomicBool::new(false),
                 cancel_local: AtomicBool::new(false),
                 student: Mutex::new(None),
+                #[cfg(feature = "studio")]
                 training: Mutex::new(None),
             });
             Ok(())
@@ -269,45 +279,73 @@ Nothing was changed. Check that the folder exists and is accessible, or set SCRI
             set_skew,
             approve,
             undo,
-            review::teacher_settings,
-            review::save_teacher_settings,
-            review::save_api_key,
-            review::teacher_estimate,
-            review::teacher_run,
-            review::cancel_teacher,
             review::letter_transcripts,
             review::review_transcript,
-            review::check_teacher_connection,
-            review::letter_meta,
-            review::save_letter_meta,
             review::line_layout,
             review::detect_lines,
             review::save_line_layout,
             review::manual_transcript,
-            review::dataset_status,
-            review::create_snapshot,
-            model_cmds::models_overview,
-            model_cmds::register_model,
-            model_cmds::save_graduation_config,
-            model_cmds::graduate_model,
-            model_cmds::approve_model,
-            model_cmds::reject_model,
-            model_cmds::rollback_model,
+            model_cmds::local_models,
             model_cmds::local_transcribe,
             model_cmds::cancel_local,
-            model_cmds::training_runs,
-            model_cmds::start_training,
-            model_cmds::cancel_training,
-            model_cmds::export_training_run,
             model_cmds::storage_usage,
             model_cmds::clear_cache,
-            model_cmds::test_letter_ids,
             model_cmds::export_letter,
             model_cmds::export_library_csv,
             model_cmds::search_letters,
             model_cmds::create_backup,
             model_cmds::verify_backup,
-            model_cmds::restore_backup
+            model_cmds::restore_backup,
+            #[cfg(feature = "studio")]
+            studio_cmds::teacher_settings,
+            #[cfg(feature = "studio")]
+            studio_cmds::save_teacher_settings,
+            #[cfg(feature = "studio")]
+            studio_cmds::save_api_key,
+            #[cfg(feature = "studio")]
+            studio_cmds::teacher_estimate,
+            #[cfg(feature = "studio")]
+            studio_cmds::teacher_run,
+            #[cfg(feature = "studio")]
+            studio_cmds::cancel_teacher,
+            #[cfg(feature = "studio")]
+            studio_cmds::check_teacher_connection,
+            #[cfg(feature = "studio")]
+            studio_cmds::exchange_export,
+            #[cfg(feature = "studio")]
+            studio_cmds::exchange_import,
+            #[cfg(feature = "studio")]
+            studio_cmds::letter_meta,
+            #[cfg(feature = "studio")]
+            studio_cmds::save_letter_meta,
+            #[cfg(feature = "studio")]
+            studio_cmds::dataset_status,
+            #[cfg(feature = "studio")]
+            studio_cmds::create_snapshot,
+            #[cfg(feature = "studio")]
+            studio_cmds::models_overview,
+            #[cfg(feature = "studio")]
+            studio_cmds::register_model,
+            #[cfg(feature = "studio")]
+            studio_cmds::save_graduation_config,
+            #[cfg(feature = "studio")]
+            studio_cmds::graduate_model,
+            #[cfg(feature = "studio")]
+            studio_cmds::approve_model,
+            #[cfg(feature = "studio")]
+            studio_cmds::reject_model,
+            #[cfg(feature = "studio")]
+            studio_cmds::rollback_model,
+            #[cfg(feature = "studio")]
+            studio_cmds::test_letter_ids,
+            #[cfg(feature = "studio")]
+            studio_cmds::training_runs,
+            #[cfg(feature = "studio")]
+            studio_cmds::start_training,
+            #[cfg(feature = "studio")]
+            studio_cmds::cancel_training,
+            #[cfg(feature = "studio")]
+            studio_cmds::export_training_run
         ])
         .run(tauri::generate_context!())
         .expect("Scribe failed to start");

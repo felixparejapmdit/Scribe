@@ -8,6 +8,8 @@ Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF han
 
 The AI training environment and the production application are separate. Both are built from this one codebase. The production build leaves out the pre-production modules at compile time (M12), so the code does not exist there, rather than being hidden.
 
+How (M12, built): the `studio` cargo feature of `scribe-core` and `scribe-app` is on by default and compiles in `teacher`, `exchange`, `dataset`, `training`, `models::registry` and `studio_cmds`, plus the `ureq`, `base64` and `keyring` crates. The production build is `--no-default-features`: its `models::verify` and `models::active` accept only the embedded model. Its UI is built with `vite --mode production-app` (`__STUDIO__` is false), so the Dataset and Models views, the cloud settings and the teacher dialogs are dropped from the bundle. `app/src-tauri/tauri.production.conf.json` names it "Scribe" with its own identifier; the default config is "Scribe Studio". `tests/m12_production.rs` checks that the production dependency graph has no HTTP, TLS or credential crate and runs the offline production workflow.
+
 | | **Scribe Studio** (pre-production, development workstation) | **Scribe** (production, end users) |
 |---|---|---|
 | Import, segmentation, review, exports, backup | yes | yes |
@@ -38,17 +40,19 @@ crates/scribe-core/        domain library, no UI dependency, fully unit-tested
   src/segment.rs           page features and letter-boundary proposals
   src/edit.rs              revisioned segmentation edits, approval, undo
   src/library.rs           library view and search
-  src/teacher.rs           Gemini adapter and privacy gate (M3)
+  src/teacher.rs           Gemini adapter and privacy gate (M3; Studio only)
+  src/exchange.rs          Antigravity Desktop file exchange (M11; Studio only)
   src/transcript.rs        append-only teacher/student/human revisions
   src/lines.rs             line detection, reviewer layouts, line crops (M4)
-  src/dataset.rs           metadata, grouped splits, immutable snapshots (M4)
+  src/dataset.rs           metadata, grouped splits, immutable snapshots (M4; Studio only)
   src/metrics.rs           scribe-norm-1 CER/WER (twin of training/scribe_train/metrics.py)
-  src/models.rs            registry, graduation, approval, rollback (M6)
+  src/models.rs            model packages, integrity, embedded and active model
+  src/models/registry.rs   registration, graduation, approval, rollback (M6; Studio only)
   src/infer.rs             candle TrOCR local inference (M7)
-  src/training.rs          separate training runs, export and registration (M8)
+  src/training.rs          separate training runs, export and registration (M8; Studio only)
   src/storage.rs, export.rs, backup.rs   guardrails, exports, backup and restore (M9)
 app/                       Vite + React + TypeScript UI
-app/src-tauri/             Tauri shell: commands (main.rs, review.rs, model_cmds.rs), scribe:// protocol
+app/src-tauri/             Tauri shell: commands (main.rs, review.rs, model_cmds.rs; studio_cmds.rs Studio only), scribe:// protocol
 third_party/pdfium/        fetched PDFium DLL and licences (checksum-pinned, not committed)
 third_party/trocr-base-handwritten/   embedded model staged for the installer (fetch-model.ps1; not committed)
 training/                  Python training, evaluation, parity, export (separate venv)

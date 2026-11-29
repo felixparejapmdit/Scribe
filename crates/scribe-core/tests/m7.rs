@@ -43,16 +43,21 @@ fn built_in_model_works_without_registry_but_only_in_experimental_mode() {
     let t = transcript::history(&store, &letters[0]).unwrap().remove(0);
     assert_eq!(t.model_id.as_deref(), Some(models::BUILTIN_ID));
     assert!(t.note.unwrap().contains("EXPERIMENTAL"));
-    let listed = models::list(&store).unwrap();
-    assert!(listed.iter().any(|m| m.id == models::BUILTIN_ID && m.status == "candidate" && !m.active), "recorded as a candidate on first use");
+    #[cfg(feature = "studio")]
+    {
+        let listed = models::list(&store).unwrap();
+        assert!(listed.iter().any(|m| m.id == models::BUILTIN_ID && m.status == "candidate" && !m.active), "recorded as a candidate on first use");
+        // The reserved ID cannot be registered.
+        assert!(models::register(&store, &dir, "Ana").unwrap_err().to_string().contains("reserved"));
+    }
 
-    // The reserved ID cannot be registered, and a modified built-in file is refused.
-    assert!(models::register(&store, &dir, "Ana").unwrap_err().to_string().contains("reserved"));
+    // A modified built-in file is refused.
     fs::write(dir.join("vocab.json"), "{}").unwrap();
     assert!(infer::load_model(&store, models::BUILTIN_ID).is_err());
     std::env::remove_var("SCRIBE_BUILTIN_MODEL_DIR");
 }
 
+#[cfg(feature = "studio")] // registers a candidate
 #[test]
 fn transcribes_letters_offline_with_integrity_and_active_model_rules() {
     let mut env = env();

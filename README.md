@@ -8,12 +8,15 @@ Desktop application for faithful transcription of handwritten Tagalog letters. S
 2. **Model training:** a lightweight vision-language model is selected and fine-tuned until it reaches the near-100% target on unseen documents.
 3. **Integration:** that validated model is embedded in an offline production build, kept separate from all training tools.
 
-Milestones 11–15 cover this; see [PROJECT_PLAN.md](PROJECT_PLAN.md) and [TASKS.md](TASKS.md). Current installers are **pre-production builds**. **No accuracy on real handwriting has been measured yet.**
+Milestones 11–15 cover this; see [PROJECT_PLAN.md](PROJECT_PLAN.md) and [TASKS.md](TASKS.md). M11 (Antigravity exchange) and M12 (separate production build) are built and tested on synthetic data. Every installer still embeds an unvalidated placeholder model, so none may be deployed yet. **No accuracy on real handwriting has been measured yet.**
+
+Two products come from this repository: **Scribe Studio** (pre-production: dataset, Antigravity and Gemini drafts, training, graduation) and **Scribe** (production: import, review, offline transcription with the embedded model, exports, backup; no cloud, dataset or training code).
 
 ## What it does
 
 - **Import.** Folder preview (new files, duplicates, rejected files), validated non-destructive import (SHA-256, read-only originals), automatic letter-boundary proposals with reasons, automatic straightening of tilted or angled photos, and an editor to split, merge, move, reorder, rotate, crop and straighten, with undo.
-- **Gemini reference (cloud, off by default).** Each batch needs explicit authorization and shows the destination, model, pages and estimated tokens. Raw output is stored as received; human corrections are separate revisions.
+- **Antigravity exchange (Studio, cloud, off by default).** After a recorded authorization, approved letters are exported to a private folder (page and line images, manifest, instructions) for Antigravity Desktop. The `transcripts.json` it writes is imported as raw drafts with provenance.
+- **Gemini reference (Studio, cloud, off by default).** Each batch needs explicit authorization and shows the destination, model, pages and estimated tokens. Raw output is stored as received; human corrections are separate revisions.
 - **Review.** Side-by-side handwriting and transcript, highlighting of uncertain words and `[illegible]`, line bands synchronized with the text, manual (blind) transcription, and verified / corrected / rejected / ambiguous statuses.
 - **Dataset.** Writer groups, labels and training permission per letter; permanent grouped train/val/test splits; immutable snapshots.
 - **Models.** A checksum-verified registry. Graduation compares a candidate with Gemini and with the active model on identical held-out letters. Promotion needs an approver, and rollback is always available.
@@ -24,7 +27,7 @@ Milestones 11–15 cover this; see [PROJECT_PLAN.md](PROJECT_PLAN.md) and [TASKS
 
 | Path | Contents |
 |---|---|
-| `crates/scribe-core` | Domain library: store, ingest, render, segment, edit, teacher, transcript, lines, dataset, metrics, models, infer, training, storage, export, backup |
+| `crates/scribe-core` | Domain library: store, ingest, render, segment, edit, teacher, exchange, transcript, lines, dataset, metrics, models, infer, training, storage, export, backup |
 | `app/` | Tauri 2 shell (`src-tauri/`) and React UI (`src/`) |
 | `training/` | Python training, evaluation, parity and packaging tools ([training/README.md](training/README.md)) |
 | `scripts/` | `fetch-pdfium.ps1` (checksum-pinned PDFium), `notices.py` (third-party notices) |
@@ -45,18 +48,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-pdfium.ps1   #
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-model.ps1    # once: built-in model, ~1.3 GB, checksum-pinned
 cd app
 npm ci
-npm run tauri dev     # opens Scribe; data folder C:\ScribeData (set SCRIBE_DATA to use another)
+npm run tauri dev     # opens Scribe Studio; data folder C:\ScribeData (set SCRIBE_DATA to use another)
+npm run production:dev   # or: the production app (no cloud, dataset or training tools)
 ```
 
 Tests, from the repository root (in a second terminal while the app runs):
 
 ```powershell
-cargo test --workspace                           # 54 Rust tests, all on synthetic fixtures
+cargo test --workspace                           # 59 Rust tests (Studio build), all on synthetic fixtures
+cargo test --workspace --no-default-features     # the production build (35 tests, incl. its no-network check)
 cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests    # metric definitions shared with Rust
 ```
 
-- **Installer:** see [docs/RELEASE.md](docs/RELEASE.md). `npx tauri build` in `app` produces `target\release\bundle\nsis\Scribe_<version>_x64-setup.exe`.
+- **Installers:** see [docs/RELEASE.md](docs/RELEASE.md). In `app`, `npm run production:build` produces `target\release\bundle\nsis\Scribe_<version>_x64-setup.exe` (production) and `npx tauri build` produces `Scribe Studio_<version>_x64-setup.exe`.
 - **Gemini (optional, pre-production only):** Scribe works without a key. To get Gemini reference drafts, paste an API key under **Settings**. It is stored in Windows Credential Manager. The `GEMINI_API_KEY` environment variable also works. Every batch still needs explicit authorization. Antigravity Desktop is the primary dataset tool under Amendment 1 (exchange planned in M11).
 - **Model files stay out of git:** `fetch-model.ps1` downloads the embedded model into `third_party/` (ignored), and the installer bundles it from there. Models trained on private letters are never committed.
 - **Training (optional, NVIDIA GPU):** see [training/README.md](training/README.md).

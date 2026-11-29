@@ -16,7 +16,7 @@ import {
 const ILLEGIBLE = "[illegible]";
 
 const ORIGIN: Record<TranscriptRecord["origin"], string> = {
-  teacher: "Gemini (cloud)",
+  teacher: "Cloud teacher",
   student: "Local model",
   human: "Human",
 };
@@ -136,7 +136,7 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
     }
   }
 
-  const failedRuns = data?.runs.filter((r) => r.status === "failed") ?? [];
+  const failedRuns = data?.runs?.filter((r) => r.status === "failed") ?? [];
 
   return (
     <div className="transcript-view">
@@ -185,8 +185,8 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
           <div className="empty-transcript">
             <h3>No transcript for this version yet</h3>
             <p className="muted">
-              Transcribe locally runs on this computer with no key and nothing sent anywhere. Reference transcriptions can also come from
-              Gemini (cloud, only with authorization) or from a reviewer typing one.
+              Transcribe locally runs on this computer with no key and nothing sent anywhere. A reviewer can also type the transcript
+              {__STUDIO__ ? ", and reference drafts can come from Gemini or Antigravity Desktop (cloud, only with authorization)." : "."}
             </p>
             {teacherEnabled && letter.approved && (
               <button className="primary" onClick={onOpenTeacher}>
@@ -334,15 +334,15 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
                     </>
                   )}
                 </div>
-                <p className="muted small">Every review is saved as a new revision. Gemini's original output is never overwritten.</p>
+                <p className="muted small">Every review is saved as a new revision. The original machine draft is never overwritten.</p>
               </div>
             )}
           </>
         )}
-        <LetterMetaPanel letterId={letter.id} reviewer={reviewer} />
+        {__STUDIO__ && <LetterMetaPanel letterId={letter.id} reviewer={reviewer} />}
         {failedRuns.length > 0 && (
           <details className="runs">
-            <summary>{failedRuns.length} failed Gemini request(s)</summary>
+            <summary>{failedRuns.length} failed cloud teacher run(s)</summary>
             <ul>
               {failedRuns.map((r) => (
                 <li key={r.id}>

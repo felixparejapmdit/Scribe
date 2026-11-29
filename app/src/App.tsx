@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type ImportReport, type LetterView, type Library, type Progress, type ScanPreview, type TeacherSettings } from "./api";
 import { DatasetView } from "./DatasetView";
+import { ExchangeDialog } from "./ExchangeDialog";
 import { ImportDialog } from "./ImportDialog";
 import { LocalDialog } from "./LocalDialog";
 import { ModelsView } from "./ModelsView";
@@ -14,6 +15,8 @@ import { TeacherDialog } from "./TeacherDialog";
 import { TranscriptView } from "./TranscriptView";
 
 type View = "letters" | "dataset" | "models" | "settings";
+// Dataset and Models are Studio tools (directive Amendment 1); the production build has neither.
+const VIEWS: View[] = __STUDIO__ ? ["letters", "dataset", "models", "settings"] : ["letters", "settings"];
 type Tab = "pages" | "transcript";
 type Filter = "all" | "review" | "approved";
 
@@ -47,6 +50,7 @@ export default function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [teacherFor, setTeacherFor] = useState<string[] | null>(null);
+  const [exchangeFor, setExchangeFor] = useState<string[] | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [builtinModel, setBuiltinModel] = useState<string | null>(null);
@@ -61,9 +65,9 @@ export default function App() {
   const refresh = () => api.library().then(setLib).catch((e) => setError(errorText(e)));
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setError(errorText(e)));
-    api.teacherSettings().then(setTeacher).catch(() => {});
+    if (__STUDIO__) api.teacherSettings().then(setTeacher).catch(() => {});
     api
-      .modelsOverview()
+      .localModels()
       .then((o) => {
         setActiveModel(o.active);
         setBuiltinModel(o.builtin);
@@ -155,7 +159,7 @@ export default function App() {
     }
   }
 
-  const dialogOpen = !!scan || !!teacherFor || !!localFor;
+  const dialogOpen = !!scan || !!teacherFor || !!localFor || !!exchangeFor;
   const step = (delta: number) => {
     const at = visible.findIndex((l) => l.id === selectedId);
     const target = visible[Math.min(visible.length - 1, Math.max(0, at + delta))];
@@ -196,18 +200,18 @@ export default function App() {
           <span className="logo" aria-hidden>
             S
           </span>
-          Scribe
+          {__STUDIO__ ? "Scribe Studio" : "Scribe"}
         </div>
         <nav className="views" aria-label="Sections">
-          {(["letters", "dataset", "models", "settings"] as const).map((v) => (
+          {VIEWS.map((v) => (
             <button key={v} className={view === v ? "active" : ""} aria-current={view === v} onClick={() => setView(v)}>
               {v[0].toUpperCase() + v.slice(1)}
             </button>
           ))}
         </nav>
         <span className="spacer" />
-        {teacher?.enabled ? (
-          <span className="cloud-badge" title="Approved letters may be sent to Gemini after per-batch confirmation">
+        {__STUDIO__ && teacher?.enabled ? (
+          <span className="cloud-badge" title="Approved letters may be sent to Gemini or exported for Antigravity after per-batch confirmation">
             Cloud teacher enabled
           </span>
         ) : (
@@ -226,10 +230,15 @@ export default function App() {
                 Transcribe locally ({pendingTeacher.length})
               </button>
             )}
-            {teacher?.enabled && pendingTeacher.length > 0 && (
-              <button onClick={() => setTeacherFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
-                Gemini batch ({pendingTeacher.length})…
-              </button>
+            {__STUDIO__ && teacher?.enabled && pendingTeacher.length > 0 && (
+              <>
+                <button onClick={() => setExchangeFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
+                  Antigravity export ({pendingTeacher.length})…
+                </button>
+                <button onClick={() => setTeacherFor(pendingTeacher)} disabled={busy} title="Approved letters without any transcript">
+                  Gemini batch ({pendingTeacher.length})…
+                </button>
+              </>
             )}
             <button onClick={undo} disabled={!lib?.undo || busy} title="Undo (Ctrl+Z)">
               Undo{lib?.undo ? ` ${lib.undo.replace("_", " ")}` : ""}
@@ -266,13 +275,20 @@ export default function App() {
             <BackupPanel user={info.user} />
           </SettingsView>
         </main>
-      ) : view === "models" ? (
+      ) : __STUDIO__ && view === "models" ? (
         <main className="editor">
           <ModelsView user={info.user} onActiveChange={setActiveModel} />
         </main>
-      ) : view === "dataset" ? (
+      ) : __STUDIO__ && view === "dataset" ? (
         <main className="editor">
-          <DatasetView user={info.user} />
+          <DatasetView
+            user={info.user}
+            dataRoot={info.data_root}
+            onChanged={() => {
+              refresh();
+              setReloadToken((t) => t + 1);
+            }}
+          />
         </main>
       ) : (
         <div className="body">
@@ -410,7 +426,8 @@ export default function App() {
           }}
         />
       )}
-      {teacherFor && (
+      {__STUDIO__ && exchangeFor && <ExchangeDialog letters={exchangeFor} user={info.user} onClose={() => setExchangeFor(null)} />}
+      {__STUDIO__ && teacherFor && (
         <TeacherDialog
           letters={teacherFor}
           user={info.user}

@@ -81,7 +81,7 @@ fn unverified_drafts_are_labelled() {
         rusqlite::params![l.id, serde_json::to_string(&t).unwrap()],
     )
     .unwrap();
-    assert!(export::letter_txt(&env.store, &l.id).unwrap().contains("UNVERIFIED Gemini (cloud) draft"));
+    assert!(export::letter_txt(&env.store, &l.id).unwrap().contains("UNVERIFIED cloud teacher draft"));
 }
 
 #[test]

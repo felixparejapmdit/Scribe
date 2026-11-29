@@ -9,8 +9,14 @@ license.workspace = true
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }
 
+[features]
+default = ["studio"]
+# Scribe Studio, the pre-production build (directive Amendment 1, M12). The production build is
+# `--no-default-features` (see docs/RELEASE.md): no teacher, exchange, training or network code.
+studio = ["scribe-core/studio"]
+
 [dependencies]
-scribe-core = { path = "../../crates/scribe-core" }
+scribe-core = { path = "../../crates/scribe-core", default-features = false }
 tauri = { version = "2.12", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

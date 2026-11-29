@@ -1,72 +1,28 @@
-//! Commands for the model registry and graduation (M6), local transcription (M7) and the
-//! correction-to-retraining loop (M8).
+//! Commands for offline local transcription (M7), storage, exports, search and backup (M9).
+//! Both builds; the registry, graduation and training commands are in `studio_cmds`.
 
 use crate::{with_store, AppState, Cmd};
-use scribe_core::models::{self, GraduationConfig, GraduationReport, ModelSummary};
-use std::path::Path;
-use tauri::State;
-
-#[derive(serde::Serialize)]
-pub struct ModelsOverview {
-    models: Vec<ModelSummary>,
-    active: Option<String>,
-    /// ID of the model shipped with Scribe, if installed (runs only in experimental mode).
-    builtin: Option<String>,
-    config: GraduationConfig,
-}
-
-fn overview(state: &AppState) -> Cmd<ModelsOverview> {
-    let builtin = models::builtin().map(|p| p.id);
-    with_store(state, |s| Ok(ModelsOverview { models: models::list(s)?, active: models::active(s)?, builtin, config: GraduationConfig::load(s)? }))
-}
-
-#[tauri::command(async)]
-pub fn models_overview(state: State<AppState>) -> Cmd<ModelsOverview> {
-    overview(&state)
-}
-
-#[tauri::command(async)]
-pub fn register_model(state: State<AppState>, dir: String, by: String) -> Cmd<ModelsOverview> {
-    with_store(&state, |s| models::register(s, Path::new(&dir), &by).map(|_| ()))?;
-    overview(&state)
-}
-
-#[tauri::command(async)]
-pub fn save_graduation_config(state: State<AppState>, config: GraduationConfig) -> Cmd<ModelsOverview> {
-    with_store(&state, |s| config.save(s))?;
-    overview(&state)
-}
-
-#[tauri::command(async)]
-pub fn graduate_model(state: State<AppState>, id: String, by: String) -> Cmd<GraduationReport> {
-    with_store(&state, |s| models::graduate(s, &id, &by))
-}
-
-#[tauri::command(async)]
-pub fn approve_model(state: State<AppState>, id: String, by: String) -> Cmd<ModelsOverview> {
-    with_store(&state, |s| models::approve_and_activate(s, &id, &by))?;
-    overview(&state)
-}
-
-#[tauri::command(async)]
-pub fn reject_model(state: State<AppState>, id: String, by: String, note: String) -> Cmd<ModelsOverview> {
-    with_store(&state, |s| models::reject(s, &id, &by, &note))?;
-    overview(&state)
-}
-
-#[tauri::command(async)]
-pub fn rollback_model(state: State<AppState>, by: String) -> Cmd<ModelsOverview> {
-    with_store(&state, |s| models::rollback(s, &by).map(|_| ()))?;
-    overview(&state)
-}
-
-// ---- M7: local transcription ----
-
+use scribe_core::backup::{self, BackupSummary};
 use scribe_core::infer::{self, InferenceReport};
 use scribe_core::storage::{self, Usage};
-use scribe_core::training::{self, TrainOptions, TrainingRun};
+use scribe_core::{export, library, models, Store};
+use std::path::Path;
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, State};
+
+#[derive(serde::Serialize)]
+pub struct LocalModels {
+    /// The approved model that transcribes by default (a production build: only its embedded model).
+    active: Option<String>,
+    /// ID of the model embedded in the installer, if installed.
+    builtin: Option<String>,
+}
+
+#[tauri::command(async)]
+pub fn local_models(state: State<AppState>) -> Cmd<LocalModels> {
+    let builtin = models::builtin().map(|p| p.id);
+    with_store(&state, |s| Ok(LocalModels { active: models::active(s)?, builtin }))
+}
 
 #[derive(Clone, serde::Serialize)]
 struct LocalProgress {
@@ -106,51 +62,6 @@ pub fn cancel_local(state: State<AppState>) {
     state.cancel_local.store(true, Ordering::SeqCst);
 }
 
-// ---- M8: controlled retraining ----
-
-#[tauri::command(async)]
-pub fn training_runs(state: State<AppState>) -> Cmd<Vec<TrainingRun>> {
-    with_store(&state, |s| training::list(s))
-}
-
-/// Starts a separate training process; a background thread records how it ends.
-#[tauri::command(async)]
-pub fn start_training(app: AppHandle, state: State<AppState>, snapshot: i64, options: TrainOptions, by: String) -> Cmd<Vec<TrainingRun>> {
-    let (id, child) = with_store(&state, |s| training::start(s, snapshot, &options, &by))?;
-    *state.training.lock().map_err(|_| "training lock poisoned")? = Some((id, child));
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(2));
-        let state = app.state::<AppState>();
-        let Ok(mut slot) = state.training.lock() else { return };
-        let Some((run, child)) = slot.as_mut() else { return };
-        if let Ok(Some(status)) = child.try_wait() {
-            let run = *run;
-            *slot = None;
-            drop(slot);
-            let _ = with_store(&state, |s| training::finish(s, run, status.code(), false));
-            let _ = app.emit("training-finished", run);
-            return;
-        }
-    });
-    with_store(&state, |s| training::list(s))
-}
-
-#[tauri::command(async)]
-pub fn cancel_training(state: State<AppState>) -> Cmd<Vec<TrainingRun>> {
-    if let Some((run, mut child)) = state.training.lock().map_err(|_| "training lock poisoned")?.take() {
-        let _ = child.kill();
-        let _ = child.wait();
-        with_store(&state, |s| training::finish(s, run, None, true))?;
-    }
-    with_store(&state, |s| training::list(s))
-}
-
-#[tauri::command(async)]
-pub fn export_training_run(state: State<AppState>, run: i64, by: String) -> Cmd<ModelsOverview> {
-    with_store(&state, |s| training::export_and_register(s, run, &by).map(|_| ()))?;
-    overview(&state)
-}
-
 // ---- M9: storage ----
 
 #[tauri::command(async)]
@@ -166,16 +77,7 @@ pub fn clear_cache(state: State<AppState>) -> Cmd<Usage> {
     })
 }
 
-/// Held-out test letters with verified references (what a candidate must transcribe before graduation).
-#[tauri::command(async)]
-pub fn test_letter_ids(state: State<AppState>) -> Cmd<Vec<String>> {
-    with_store(&state, |s| Ok(models::test_letters(s)?.into_iter().map(|t| t.id).collect()))
-}
-
 // ---- M9: export, search, backup and restore ----
-
-use scribe_core::backup::{self, BackupSummary};
-use scribe_core::{export, library, Store};
 
 /// Format follows the chosen file name: .txt, .json, .docx or .pdf.
 #[tauri::command(async)]

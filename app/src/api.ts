@@ -118,7 +118,27 @@ export interface RunSummary {
 
 export interface LetterTranscripts {
   history: TranscriptRecord[];
-  runs: RunSummary[];
+  /** Cloud teacher runs (Studio builds only). */
+  runs?: RunSummary[];
+}
+
+/** Antigravity Desktop exchange (Studio only, directive Amendment 1). */
+export interface ExportSummary {
+  batch: string;
+  dir: string;
+  letters: number;
+  pages: number;
+  lines: number;
+}
+
+export interface ExchangeImportReport {
+  batch: string;
+  file_sha256: string;
+  model: string;
+  imported: string[];
+  skipped: Blocked[];
+  failed: Blocked[];
+  missing: string[];
 }
 
 export interface SourceView {
@@ -334,6 +354,10 @@ export const api = {
     invoke<RunReport>("teacher_run", { letters, purpose, grantedBy, includeTest }),
   cancelTeacher: () => invoke<void>("cancel_teacher"),
   checkTeacherConnection: (config: TeacherConfig) => invoke<string>("check_teacher_connection", { config }),
+  exchangeExport: (letters: string[], purpose: string, grantedBy: string, includeTest: boolean) =>
+    invoke<ExportSummary>("exchange_export", { letters, purpose, grantedBy, includeTest }),
+  exchangeImport: (dir: string) => invoke<ExchangeImportReport>("exchange_import", { dir }),
+  localModels: () => invoke<{ active: string | null; builtin: string | null }>("local_models"),
   letterTranscripts: (letter: string) => invoke<LetterTranscripts>("letter_transcripts", { letter }),
   reviewTranscript: (letter: string, parent: number, transcript: Transcript, status: ReviewStatus, reviewer: string, note: string | null) =>
     invoke<LetterTranscripts>("review_transcript", { letter, parent, transcript, status, reviewer, note }),

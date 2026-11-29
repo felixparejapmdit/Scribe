@@ -1,3 +1,4 @@
+#![cfg(feature = "studio")] // Studio-only tools (directive Amendment 1, M12)
 //! Milestone 4 gate tests: human verification, line layouts, grouped splits, immutable snapshots.
 
 mod common;

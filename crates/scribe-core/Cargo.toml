@@ -20,14 +20,25 @@ unicode-normalization = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Free-space checks for storage guardrails.
 fs4 = { version = "1.1", default-features = false, features = ["sync"] }
-# M3 teacher: blocking HTTPS client, base64 image parts, Windows Credential Manager for the API key.
-ureq = { version = "3.5", default-features = false, features = ["rustls"] }
-base64 = "0.22"
-keyring = { version = "3", default-features = false, features = ["windows-native"] }
+# M3 teacher (Studio only): blocking HTTPS client, base64 image parts, Windows Credential Manager for the API key.
+ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+base64 = { version = "0.22", optional = true }
+keyring = { version = "3", default-features = false, features = ["windows-native"], optional = true }
 # M7 local inference: pure-Rust TrOCR (loads the fine-tuned safetensors directly; see docs/RUST_INFERENCE.md).
 candle-core = { version = "=0.11.1", default-features = false }
 candle-nn = { version = "=0.11.1", default-features = false }
 candle-transformers = { version = "=0.11.1", default-features = false }
+
+[features]
+default = ["studio"]
+# Pre-production tools (directive Amendment 1, M12): Gemini teacher, Antigravity exchange, dataset
+# snapshots, training, model registry and graduation. The production build is `--no-default-features`:
+# it has no network, credential, training or teacher code and transcribes only with the embedded model.
+studio = ["dep:ureq", "dep:base64", "dep:keyring"]
+
+[[example]]
+name = "gemini_check"
+required-features = ["studio"]
 
 [dev-dependencies]
 tempfile = "3"

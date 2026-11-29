@@ -1,3 +1,4 @@
+#![cfg(feature = "studio")] // Studio-only tools (directive Amendment 1, M12)
 //! Milestone 10 end-to-end test: the whole Scribe workflow in one pass, on synthetic data.
 //!
 //! import -> segmentation review -> authorized Gemini batch (local mock) -> human correction ->

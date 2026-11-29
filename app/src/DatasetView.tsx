@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type DatasetStatus } from "./api";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, errorText, type DatasetStatus, type ExchangeImportReport } from "./api";
 
-export function DatasetView({ user }: { user: string }) {
+interface Props {
+  user: string;
+  dataRoot: string;
+  /** Transcripts were added (Antigravity import). */
+  onChanged: () => void;
+}
+
+export function DatasetView({ user, dataRoot, onChanged }: Props) {
   const [st, setSt] = useState<DatasetStatus | null>(null);
   const [by, setBy] = useState(user);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [imported, setImported] = useState<ExchangeImportReport | null>(null);
 
   useEffect(() => {
     api.datasetStatus().then(setSt).catch((e) => setError(errorText(e)));
@@ -18,6 +26,22 @@ export function DatasetView({ user }: { user: string }) {
     setError(null);
     try {
       setSt(await api.createSnapshot(by));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importResults() {
+    const dir = await open({ directory: true, multiple: false, title: "Choose the Antigravity exchange folder (ag-NNNN)", defaultPath: dataRoot ? `${dataRoot}\\exchange` : undefined });
+    if (typeof dir !== "string") return;
+    setBusy(true);
+    setError(null);
+    try {
+      setImported(await api.exchangeImport(dir));
+      setSt(await api.datasetStatus());
+      onChanged();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -44,20 +68,11 @@ export function DatasetView({ user }: { user: string }) {
       )}
       <section className="card">
         <h2>Letters</h2>
-        <button
-          className="float-right"
-          onClick={async () => {
-            const path = await save({ title: "Export library as CSV", defaultPath: "scribe-library.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
-            if (path) api.exportLibraryCsv(path).catch((e) => setError(errorText(e)));
-          }}
-        >
-          Export library CSV…
-        </button>
         <div className="stats">
           {stat("letters", st.letters)}
           {stat("boundaries approved", st.approved)}
           {stat("no transcript", st.no_transcript)}
-          {stat("machine draft only", st.machine_draft_only, "Gemini or local output not yet reviewed: never used as training targets")}
+          {stat("machine draft only", st.machine_draft_only, "Teacher or local output not yet reviewed: never used as training targets")}
           {stat("human verified", st.human_verified)}
           {stat("rejected / ambiguous", st.rejected_or_ambiguous)}
           {stat("training permitted", st.training_allowed)}
@@ -66,6 +81,33 @@ export function DatasetView({ user }: { user: string }) {
           Splits (by writer group, or by letter when the writer is unknown; permanent once assigned):{" "}
           {Object.keys(st.splits).length ? Object.entries(st.splits).map(([k, v]) => `${k} ${v}`).join(" · ") : "none assigned yet"}
         </p>
+      </section>
+
+      <section className="card">
+        <h2>Antigravity exchange</h2>
+        <p className="muted">
+          Export approved letters from the Letters view (<strong>Antigravity export</strong>), let Antigravity Desktop write{" "}
+          <span className="mono">transcripts.json</span> into the exported folder, then import it here. Imported transcriptions are raw drafts until
+          a reviewer verifies every line.
+        </p>
+        <button onClick={importResults} disabled={busy}>
+          Import Antigravity results…
+        </button>
+        {imported && (
+          <div aria-live="polite">
+            <p>
+              {imported.batch}: imported <strong>{imported.imported.length}</strong> draft(s) (model as reported: {imported.model}), skipped{" "}
+              {imported.skipped.length}, failed {imported.failed.length}, not yet in the results {imported.missing.length}.
+            </p>
+            <ul className="skipped">
+              {[...imported.failed, ...imported.skipped].map((b) => (
+                <li key={b.letter_id}>
+                  <span className="mono">{b.letter_id}</span>: {b.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className="card">

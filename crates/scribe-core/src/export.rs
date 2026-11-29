@@ -39,7 +39,7 @@ pub fn chosen(store: &Store, letter: &str) -> Result<Option<(TranscriptRecord, S
         Some(r) => Some((r.clone(), format!("{} by {} on {}", r.review_status, r.reviewer.as_deref().unwrap_or("?"), &r.created_at[..10]))),
         None => history.last().map(|r| {
             let who = match r.origin.as_str() {
-                "teacher" => "Gemini (cloud) draft",
+                "teacher" => "cloud teacher draft",
                 "student" => "local model draft",
                 _ => "human draft",
             };

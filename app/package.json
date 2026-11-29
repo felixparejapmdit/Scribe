@@ -7,8 +7,11 @@
     "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/fetch-pdfium.ps1 && powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/fetch-model.ps1",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:production": "tsc --noEmit && vite build --mode production-app",
     "tauri": "tauri",
     "app:dev": "tauri dev",
+    "production:dev": "tauri dev --config src-tauri/tauri.production.conf.json -- --no-default-features",
+    "production:build": "tauri build --config src-tauri/tauri.production.conf.json -- --no-default-features",
     "test:rust": "cargo test --workspace"
   },
   "dependencies": {

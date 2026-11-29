@@ -1,0 +1,21 @@
+{
+  "productName": "Scribe",
+  "identifier": "org.scribe.app",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --mode production-app",
+    "beforeBuildCommand": "npm run build:production"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Scribe",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ]
+  }
+}

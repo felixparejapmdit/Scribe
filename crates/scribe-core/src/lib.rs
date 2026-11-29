@@ -2,10 +2,13 @@
 //! No UI dependency; the Tauri app and the tests drive it directly.
 
 pub mod backup;
+#[cfg(feature = "studio")]
 pub mod dataset;
 pub mod deskew;
 pub mod edit;
 pub mod error;
+#[cfg(feature = "studio")]
+pub mod exchange;
 pub mod export;
 pub mod infer;
 pub mod ingest;
@@ -17,7 +20,9 @@ pub mod render;
 pub mod segment;
 pub mod storage;
 pub mod store;
+#[cfg(feature = "studio")]
 pub mod teacher;
+#[cfg(feature = "studio")]
 pub mod training;
 pub mod transcript;
 

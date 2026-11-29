@@ -13,11 +13,11 @@
 | 9 | Complete UI integration and production hardening | Desktop usability, access controls, backup restore and storage tests | Implemented and tested; live UI checks done. Open: owner usability review |
 | 10 | End-to-end testing, packaging and release | Graduation passed, clean-machine install without Python, offline E2E and owner sign-off | E2E test passes; installer built; release binary verified standalone. **Not met:** graduation, clean-machine install (no second machine), owner sign-off |
 
-| 11 | Antigravity dataset exchange (Amendment 1 §1) | Export approved letters for Antigravity; import its transcriptions as provenance-tagged drafts; round-trip tests; one authorized real batch | Planned, awaiting approval |
-| 12 | Studio and production separation (Amendment 1, architecture) | Production build without teacher, exchange, training or network code (asserted by test); offline E2E on the production build | Planned, awaiting approval |
+| 11 | Antigravity dataset exchange (Amendment 1 §1) | Export approved letters for Antigravity; import its transcriptions as provenance-tagged drafts; round-trip tests; one authorized real batch | **Built, tested on synthetic data (2026-11-29):** authorized export folder and validated, idempotent import as raw drafts (m11.rs, 3 tests). **Not met:** one real batch (approved by the owner on 2026-11-29; the owner runs it in Studio and Antigravity) |
+| 12 | Studio and production separation (Amendment 1, architecture) | Production build without teacher, exchange, training or network code (asserted by test); offline E2E on the production build | **Met in tests (2026-11-29):** `studio` cargo feature; the production build (`--no-default-features`) has no teacher, exchange, training, registry, network or credential code (m12_production.rs dependency check and binary scan) and passes the offline E2E. **Not yet done:** live UI check and installer of the production build |
 | 13 | Lightweight vision-language model selection (Amendment 1 §2) | TrOCR-base and 1–2 approved small VLMs measured on the same verified validation letters; decision recorded | Planned. Needs verified letters and approval for each candidate download |
 | 14 | Train to target (Amendment 1 §2) | Evaluate–refine–retrain until owner-set thresholds pass on unseen documents (near-100% target); inference optimized | Planned. Needs the verified dataset |
-| 15 | Embed the validated model and deploy (Amendment 1 §3–4) | Graduated model embedded with checksums; parity, performance, reliability, integration, clean-machine install, sign-off | **Partly built:** the installer can embed a model (`models/builtin/`, verified before each load, 54 tests pass). Today it embeds the unvalidated base model as a development placeholder. No production deployment until the gates pass |
+| 15 | Embed the validated model and deploy (Amendment 1 §3–4) | Graduated model embedded with checksums; parity, performance, reliability, integration, clean-machine install, sign-off | **Partly built:** the installer can embed a model (`models/builtin/`, verified before each load). Today it embeds the unvalidated base model as a development placeholder. No production deployment until the gates pass |
 
 Record commands, results, regressions, disk delta, risks and approval at every gate.
 
@@ -31,10 +31,10 @@ Record commands, results, regressions, disk delta, risks and approval at every g
 4. Agreed graduation thresholds (Models → Graduation criteria). The current defaults are strict placeholders (M6).
 5. A clean Windows 11 machine or VM for the install test, and a second drive for backups (M10).
 6. Approval to install the CUDA toolkit (≈3 GB) if GPU-speed local inference is wanted (M7 performance).
-7. For Antigravity (M11): organizational and data-owner approval to send letters to it (a cloud transfer), and a review of its terms and data-use settings.
+7. ~~For Antigravity (M11): approval to send letters to it~~: the owner approved sending real letters to Antigravity on 2026-11-29 ("i approve real letters being sent to antigravity"). Still open: a review of Antigravity's terms and data-use settings, and the per-batch authorization that Studio records for each export.
 8. The exact meaning of "near-100%": the graduation thresholds (for example strict CER ≤ 1%, WER ≤ 3%) and the critical categories (names, dates, numbers) that must not regress (M14).
 9. Approval of which small vision-language models may be downloaded for the M13 benchmark.
-10. Approval of the M11–M15 plan before implementation starts.
+10. ~~Approval of the M11–M15 plan~~: M11 and M12 approved and started on 2026-11-29. M13–M15 still need approval at their gates (items 7–9).
 
 ## Milestone 1 record — 2026-11-28
 
@@ -91,6 +91,19 @@ All automated tests use synthetic data. No real letter was imported, sent to Gem
 **Defects found by live checks and fixed:** a retry kept the first attempt's error; the transcript view did not reload after a Gemini batch; deduplication dropped crops with different text; `train.py` overrode TrOCR's decoder start token (would have handicapped the baseline); transformers 5 file names were not recognized by export and loader; full-width line crops made the model invent trailing text (crops are now trimmed to the ink for both datasets and inference).
 
 **Engine decision:** candle instead of ONNX Runtime (rationale and measurements in docs/RUST_INFERENCE.md).
+
+## Milestones 11–12 record — 2026-11-29
+
+Approved by the owner on 2026-11-29 ("yes commit and push, then start M12 and M11"). All tests use synthetic data. No letter was exported, sent anywhere, or read by Claude Code.
+
+**Commands run:** `cargo test --workspace` (Studio build: 59 passed, 0 failed); `cargo test --workspace --no-default-features` (production build: 35 passed, 0 failed; Studio-only test files compile out); `cargo clippy --workspace --all-targets` with and without `--no-default-features` (0 warnings); `npx tsc --noEmit` (pass); `vite build` in both modes; `npx tauri build --debug --no-bundle --config src-tauri/tauri.production.conf.json -- --no-default-features` (pass).
+
+| Milestone | Tests | Evidence |
+|---|---|---|
+| 11 Antigravity exchange | m11.rs (3). Export is refused without the cloud switch, approved boundaries or a purpose, and nothing is written before authorization. Held-out test letters need a separate approval, which the authorization records. Round trip: the images match the manifest checksums; results import as raw teacher drafts (`antigravity: <model>`, results-file SHA-256 in the note); a letter with a missing page becomes a failed run; entries outside the batch are ignored; re-importing changes nothing; results for another batch are refused | No real batch yet: approved on 2026-11-29, not yet run |
+| 12 Separation | m12_production.rs (2). The production dependency graphs of scribe-core and scribe-app contain no ureq, reqwest, hyper, rustls, native-tls, keyring, tauri-plugin-http or tauri-plugin-shell (the Studio graph does contain ureq and keyring, so the check can see them). The production workflow runs offline with the embedded model: import → approval → layouts → transcription → correction → export (4 formats) → backup → restore, and any other model ID is refused | Production UI bundle 255 KB against Studio's 285 KB, with no Studio view text. Production binary (debug build): no Gemini endpoint, API-key header or credential name, no training script names, no Studio command names; the only `teacher_run` strings are the shared database schema |
+
+**Not done yet:** a live UI check of the production build, the production NSIS installer (a release build needs the running Scribe closed), and the clean-machine test.
 
 **Disk:** C: free went from 154.2 GB (start) to 122.5 GB (31.7 GB used): Rust build cache 23.7 GB, training venv 3.2 GB, base model 1.2 GB, synthetic smoke checkpoints and exports 5.0 GB (scratch, disposable). This is over the 30 GB development budget because of rebuildable build cache; see the cleanup note below. It stays within the 50 GB cumulative budget and well above the 30 GB reserve.
 

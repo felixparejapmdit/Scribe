@@ -177,13 +177,13 @@ pub struct Estimate {
     pub estimated_input_tokens: u64,
 }
 
-struct Eligible {
-    id: String,
-    version: i64,
-    pages: Vec<PageRef>,
+pub(crate) struct Eligible {
+    pub(crate) id: String,
+    pub(crate) version: i64,
+    pub(crate) pages: Vec<PageRef>,
 }
 
-fn approved_letter(store: &Store, id: &str) -> Result<std::result::Result<Eligible, String>> {
+pub(crate) fn approved_letter(store: &Store, id: &str) -> Result<std::result::Result<Eligible, String>> {
     let row: Option<(String, i64, Option<i64>, String)> = store
         .conn
         .query_row(
@@ -520,7 +520,7 @@ pub fn check_connection(cfg: &TeacherConfig, key: &str) -> Result<String> {
 }
 
 #[derive(Deserialize)]
-struct ModelPage {
+pub(crate) struct ModelPage {
     page: usize,
     lines: Vec<Line>,
 }
@@ -544,18 +544,23 @@ pub fn parse_response(raw: &str, page_ids: &[String]) -> std::result::Result<(Tr
         .filter_map(|p| p["text"].as_str())
         .collect();
     let out: ModelOutput = serde_json::from_str(text.trim()).map_err(|e| format!("transcription does not match the schema: {e}"))?;
-    if out.pages.len() != page_ids.len() {
-        return Err(format!("expected {} page(s), got {}", page_ids.len(), out.pages.len()));
+    Ok((to_transcript(out.pages, page_ids)?, tokens.0, tokens.1))
+}
+
+/// Matches a teacher's numbered pages (from 1) to the letter's pages: every page exactly once.
+pub(crate) fn to_transcript(model_pages: Vec<ModelPage>, page_ids: &[String]) -> std::result::Result<Transcript, String> {
+    if model_pages.len() != page_ids.len() {
+        return Err(format!("expected {} page(s), got {}", page_ids.len(), model_pages.len()));
     }
     let mut pages: Vec<Option<PageText>> = vec![None; page_ids.len()];
-    for p in out.pages {
+    for p in model_pages {
         let slot = p.page.checked_sub(1).and_then(|i| pages.get_mut(i)).ok_or(format!("unexpected page number {}", p.page))?;
         if slot.is_some() {
             return Err(format!("page {} returned twice", p.page));
         }
         *slot = Some(PageText { page_id: page_ids[p.page - 1].clone(), lines: p.lines });
     }
-    Ok((Transcript { pages: pages.into_iter().map(Option::unwrap).collect() }, tokens.0, tokens.1))
+    Ok(Transcript { pages: pages.into_iter().map(Option::unwrap).collect() })
 }
 
 /// Stores the run (always) and, when valid, the raw teacher transcript. Returns the failure reason, if any.

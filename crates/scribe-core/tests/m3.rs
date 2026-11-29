@@ -1,3 +1,4 @@
+#![cfg(feature = "studio")] // Studio-only tools (directive Amendment 1, M12)
 //! Milestone 3 gate tests: Gemini teacher gate, request format, retries, provenance, review.
 //! A local mock server stands in for Gemini; no document leaves the machine.
 

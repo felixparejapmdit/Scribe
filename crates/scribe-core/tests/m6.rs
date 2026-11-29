@@ -1,3 +1,4 @@
+#![cfg(feature = "studio")] // Studio-only tools (directive Amendment 1, M12)
 //! Milestone 6 gate tests: model registry integrity, graduation against the Gemini baseline
 //! on identical held-out letters, approval-gated promotion and rollback.
 

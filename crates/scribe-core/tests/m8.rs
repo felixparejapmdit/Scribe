@@ -1,3 +1,4 @@
+#![cfg(feature = "studio")] // Studio-only tools (directive Amendment 1, M12)
 //! Milestone 8 gate tests: corrections become training candidates only after human review,
 //! retraining is a separate logged process, and its output only ever becomes a *candidate*.
 
