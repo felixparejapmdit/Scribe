@@ -39,10 +39,13 @@ Every file is checked against its manifest checksum, and repository Python code 
 
 | Script | Purpose |
 |---|---|
-| `evaluate.py` | Line and page CER/WER on a split. With `--model microsoft/trocr-base-handwritten` it gives the zero-shot baseline. The test split needs `--release-gate`. |
+| `evaluate.py` | Line and page CER/WER, line fidelity (multi-line, over-long and empty outputs), speed, peak VRAM and RAM on a split. `--model` is a manifest ID (zero-shot baseline), a TrOCR checkpoint or a `train_vlm.py` checkpoint; `--device cpu` measures CPU speed. The test split needs `--release-gate`. |
+| `benchmark.py` | Stage B (M13): every candidate on the same split, one process each, written to `benchmark.json` and `benchmark.md`. Accuracy counts only on human-verified lines. |
+| `train_vlm.py` | Stage C (M14): LoRA fine-tuning of `qwen3-vl-2b-instruct` or `paddleocr-vl-1.6` (frozen base, adapters on the language model, written in `scribe_train/vlm.py`, so no `peft`). `--export RUN --out DIR` merges the best adapter into a full model with `model.json` for Stage D and graduation. |
 | `parity.py` | Rust (candle) vs Python agreement on the same images. A release gate: disagreement CER ≤ 1%. |
 | `make_synthetic_snapshot.py` | Synthetic font-rendered lines for pipeline smoke tests only. Marked `synthetic`, so it can never graduate. |
 | `tests/test_metrics.py` | Metric definitions, checked against the same fixture as the Rust implementation. |
+| `tests/test_lora.py` | LoRA wrapping, adapter save and load, and merge (training venv). |
 
 ## Measured smoke run (synthetic data, 2026-11-28)
 

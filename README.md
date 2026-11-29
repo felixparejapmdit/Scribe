@@ -61,7 +61,7 @@ Tests, from the repository root (in a second terminal while the app runs):
 cargo test --workspace                           # 61 Rust tests (Studio build), all on synthetic fixtures
 cargo test --workspace --no-default-features     # the production build (37 tests, incl. its no-network check)
 cargo clippy --workspace --all-targets
-python -m unittest discover -s training/tests    # metric definitions shared with Rust
+python -m unittest discover -s training/tests    # metric definitions shared with Rust (LoRA tests run in training/.venv)
 cd app
 npm run e2e          # Playwright end-to-end tests of both apps (5 production + 9 Studio), synthetic letters only
 ```

@@ -15,8 +15,8 @@
 
 | 11 | Antigravity dataset exchange (Amendment 1 §1) | Export approved letters for Antigravity; import its transcriptions as provenance-tagged drafts; round-trip tests; one authorized real batch | **Built, tested on synthetic data (2026-11-29):** authorized export folder and validated, idempotent import as raw drafts (m11.rs, 3 tests). **Not met:** one real batch (approved by the owner on 2026-11-29; the owner runs it in Studio and Antigravity) |
 | 12 | Studio and production separation (Amendment 1, architecture) | Production build without teacher, exchange, training or network code (asserted by test); offline E2E on the production build | **Met in tests (2026-11-29):** `studio` cargo feature; the production build (`--no-default-features`) has no teacher, exchange, training, registry, network or credential code (m12_production.rs dependency check and binary scan) and passes the offline E2E. **Not yet done:** live UI check and installer of the production build |
-| 13 | Lightweight vision-language model selection (Amendment 1 §2) | TrOCR-base and 1–2 approved small VLMs measured on the same verified validation letters; decision recorded | Planned. Needs verified letters and approval for each candidate download |
-| 14 | Train to target (Amendment 1 §2) | Evaluate–refine–retrain until owner-set thresholds pass on unseen documents (near-100% target); inference optimized | Planned. Needs the verified dataset |
+| 13 | Lightweight vision-language model selection (Amendment 1 §2) | TrOCR-base and 1–2 approved small VLMs measured on the same verified validation letters; decision recorded | **Tools built and run (2026-11-29)** on synthetic lines: both approved VLMs downloaded, verified and benchmarked next to TrOCR. **Not met:** the measurement on verified letters and the decision (needs Stage A) |
+| 14 | Train to target (Amendment 1 §2) | Evaluate–refine–retrain until owner-set thresholds pass on unseen documents (near-100% target); inference optimized | **Tools built and smoke-run (2026-11-29):** LoRA fine-tuning and merged export for both VLMs within 8 GB. **Not met:** training on verified letters; strict CER ≤ 1% not shown |
 | 15 | Embed the validated model and deploy (Amendment 1 §3–4) | Graduated model embedded with checksums; parity, performance, reliability, integration, clean-machine install, sign-off | **Partly built:** the installer can embed a model (`models/builtin/`, verified before each load). Today it embeds the unvalidated base model as a development placeholder. No production deployment until the gates pass |
 
 Record commands, results, regressions, disk delta, risks and approval at every gate.
@@ -33,7 +33,7 @@ Record commands, results, regressions, disk delta, risks and approval at every g
 6. Approval to install the CUDA toolkit (≈3 GB) if GPU-speed local inference is wanted (M7 performance).
 7. ~~For Antigravity (M11): approval to send letters to it~~: the owner approved sending real letters to Antigravity on 2026-11-29 ("i approve real letters being sent to antigravity"). Still open: a review of Antigravity's terms and data-use settings, and the per-batch authorization that Studio records for each export.
 8. ~~"Near-100%"~~: decided 2026-11-29. Strict CER ≤ 1% on unseen letters, plus the additional metrics in docs/MODEL_GRADUATION.md; test references typed by authorized human reviewers.
-9. ~~Vision-language model downloads~~: Qwen3-VL-2B-Instruct and PaddleOCR-VL approved 2026-11-29 with storage limits; Qwen2.5-VL-3B excluded. Still to approve at Stage C: the `peft` package for LoRA fine-tuning.
+9. ~~Vision-language model downloads~~: Qwen3-VL-2B-Instruct and PaddleOCR-VL approved 2026-11-29 with storage limits; Qwen2.5-VL-3B excluded. No `peft` approval is needed any more: LoRA is written in `training/scribe_train/vlm.py` (tested), and both models run without torchvision.
 10. ~~Approval of the M11–M15 plan~~: M11 and M12 approved and started on 2026-11-29. M13–M15 still need approval at their gates (items 7–9).
 
 ## Milestone 1 record — 2026-11-28
@@ -158,6 +158,43 @@ The owner reported English words instead of Tagalog from the built-in model. It 
 - Python metric tests: 3 passed.
 - `npx tsc --noEmit`: pass.
 - `npm run e2e`: 14 passed.
+
+## Stages A–D started — 2026-11-29
+
+The owner asked to start every remaining stage. Only synthetic, font-rendered lines were used; no letter was read.
+
+**Stage A (dataset) is waiting on people.** On 2026-11-29 the local database held 2 letters, 0 verified transcripts, 0 training permissions, 0 splits and 0 snapshots. The tools are ready: Antigravity exchange (M11), review, blind transcription, layouts and snapshots. Next step: the owner runs an authorized Antigravity batch, and reviewers verify about 1,000 lines. The test letters are typed by authorized reviewers without AI drafts.
+
+**Stage B (benchmark) tools are built and run.**
+- New: `training/benchmark.py`, `training/scribe_train/vlm.py`, and VLM support in `evaluate.py`, which also records speed, peak VRAM and RAM, and line-fidelity counts.
+- Both VLMs load with Pillow-only processors, so no new package was installed. Qwen3-VL's video processor (which needs torchvision) is left out.
+- Command: `benchmark.py --snapshot <synthetic> --cpu-lines 3`. The validation split was 40 lines. RTX 3070 Laptop 8 GB; i9-10980HK.
+
+| Model | Licence | Disk | CER strict* | WER strict* | GPU s/line | VRAM | CPU s/line (fp32) | CPU RAM |
+|---|---|---|---|---|---|---|---|---|
+| trocr-base-handwritten | MIT | 1.33 GB | 8.49% | 57.1% | 0.08 | 2.13 GB | 1.30 | 2.1 GB |
+| qwen3-vl-2b-instruct | Apache-2.0 | 4.27 GB | 1.05% | 7.4% | 1.00 | 4.30 GB | 5.72 | 9.4 GB |
+| paddleocr-vl-1.6 | Apache-2.0 | 1.93 GB | 1.37% | 8.4% | 0.48 | 1.87 GB | 2.84 | 4.4 GB |
+
+\*Synthetic font-rendered lines, zero-shot. **These numbers say nothing about real handwriting**; only the cost columns and "the pipeline runs" count. No model produced multi-line, over-long or empty output. Rust parity is not measured yet (Stage D).
+
+**Stage C (fine-tuning) tools are built and smoke-run.**
+- New: `training/train_vlm.py`, with LoRA written in `vlm.py` instead of adding `peft`; `tests/test_lora.py` has 3 tests.
+- Smoke runs used 20 optimizer steps of 8 lines, rank 16, bf16, no gradient checkpointing.
+
+| Base | Trainable params | Peak VRAM | Time | Adapter | Merged export |
+|---|---|---|---|---|---|
+| paddleocr-vl-1.6 | 6.0 M | 2.59 GB | 61 s | 24 MB | 620 of 620 base tensors; 19 of 20 lines identical to the adapter, same CER |
+| qwen3-vl-2b-instruct | 17.4 M | 5.92 GB | 94 s | 70 MB | 625 of 625 base tensors; 19 of 20 identical, CER 0.34% → 0.50% |
+
+- The merged export first left out 12 base tensors that transformers does not load but candle's `paddleocr_vl` needs (`packing_position_embedding`). It now keeps every base tensor and refuses if an adapted one is missing.
+- Merging into bf16 rounds the weights slightly, so **graduation must evaluate the merged export**, never the adapter.
+
+**Stage D (Rust) is assessed; the port is not started.** It ports one model, so it waits for the Stage B decision on verified lines. Details are in docs/AI_MODELS.md.
+
+**Checks:**
+- Python tests in the training venv: 6 passed. System Python: 3 passed, with the LoRA tests skipped.
+- No Rust or UI code changed.
 
 ## Live Gemini attempt — 2026-11-28
 

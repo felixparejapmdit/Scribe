@@ -56,7 +56,7 @@ app/                       Vite + React + TypeScript UI
 app/src-tauri/             Tauri shell: commands (main.rs, review.rs, model_cmds.rs; studio_cmds.rs Studio only), scribe:// protocol
 third_party/pdfium/        fetched PDFium DLL and licences (checksum-pinned, not committed)
 third_party/trocr-base-handwritten/   embedded model staged for the installer (fetch-model.ps1; not committed)
-training/                  Python training, evaluation, parity, export, fetch_models.py (separate venv; shared model cache)
+training/                  Python training, evaluation, parity, export, fetch_models.py; VLM benchmark and LoRA fine-tuning (separate venv; shared model cache)
 model-manifests/           pinned model sources: commit, licence, per-file checksums (weights never committed)
 .githooks/                 commit and push guard against models, letters, datasets and secrets (docs/REPOSITORY.md)
 ```
