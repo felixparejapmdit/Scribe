@@ -13,7 +13,15 @@
 | 9 | Complete UI integration and production hardening | Desktop usability, access controls, backup restore and storage tests | Implemented and tested; live UI checks done. Open: owner usability review |
 | 10 | End-to-end testing, packaging and release | Graduation passed, clean-machine install without Python, offline E2E and owner sign-off | E2E test passes; installer built; release binary verified standalone. **Not met:** graduation, clean-machine install (no second machine), owner sign-off |
 
+| 11 | Antigravity dataset exchange (Amendment 1 §1) | Export approved letters for Antigravity; import its transcriptions as provenance-tagged drafts; round-trip tests; one authorized real batch | Planned, awaiting approval |
+| 12 | Studio and production separation (Amendment 1, architecture) | Production build without teacher, exchange, training or network code (asserted by test); offline E2E on the production build | Planned, awaiting approval |
+| 13 | Lightweight vision-language model selection (Amendment 1 §2) | TrOCR-base and 1–2 approved small VLMs measured on the same verified validation letters; decision recorded | Planned. Needs verified letters and approval for each candidate download |
+| 14 | Train to target (Amendment 1 §2) | Evaluate–refine–retrain until owner-set thresholds pass on unseen documents (near-100% target); inference optimized | Planned. Needs the verified dataset |
+| 15 | Embed the validated model and deploy (Amendment 1 §3–4) | Graduated model embedded with checksums; parity, performance, reliability, integration, clean-machine install, sign-off | **Partly built:** the installer can embed a model (`models/builtin/`, verified before each load, 54 tests pass). Today it embeds the unvalidated base model as a development placeholder. No production deployment until the gates pass |
+
 Record commands, results, regressions, disk delta, risks and approval at every gate.
+
+**Amendment 1 (2026-11-29)** reorders the remaining work into a pre-production training phase (M11, M13, M14 with M4–M6) and production deployment (M12, M15). See PROJECT_PLAN.md. M3's Gemini pipeline stays as an optional Studio tool. Gemini is no longer required for acceptance or graduation.
 
 ## What is needed from the owner to close the open gates
 
@@ -23,6 +31,10 @@ Record commands, results, regressions, disk delta, risks and approval at every g
 4. Agreed graduation thresholds (Models → Graduation criteria). The current defaults are strict placeholders (M6).
 5. A clean Windows 11 machine or VM for the install test, and a second drive for backups (M10).
 6. Approval to install the CUDA toolkit (≈3 GB) if GPU-speed local inference is wanted (M7 performance).
+7. For Antigravity (M11): organizational and data-owner approval to send letters to it (a cloud transfer), and a review of its terms and data-use settings.
+8. The exact meaning of "near-100%": the graduation thresholds (for example strict CER ≤ 1%, WER ≤ 3%) and the critical categories (names, dates, numbers) that must not regress (M14).
+9. Approval of which small vision-language models may be downloaded for the M13 benchmark.
+10. Approval of the M11–M15 plan before implementation starts.
 
 ## Milestone 1 record — 2026-11-28
 

@@ -1,5 +1,7 @@
 # MASTER PROJECT DIRECTIVE: BUILD A TAGALOG HANDWRITTEN LETTER TRANSCRIPTION SYSTEM
 
+> **Amendment 1 (owner, 2026-11-29)**, at the end of this file, takes precedence over any conflicting requirement below and in every other project document.
+
 ## ROLE
 
 Act as a senior software architect, Rust engineer, machine-learning engineer, computer vision specialist, and quality assurance engineer.
@@ -527,3 +529,42 @@ If a proposed model cannot realistically learn the required Tagalog handwriting 
 Do not fabricate training results, accuracy scores, model capabilities or completed functionality.
 
 Begin with the project audit and implementation roadmap. After presenting the findings, proceed milestone by milestone, maintaining a working and testable application throughout development.
+
+# AMENDMENT 1 (OWNER, 2026-11-29): AI TRAINING PHASE BEFORE PRODUCTION DEPLOYMENT
+
+Recorded verbatim as supplied by the owner. It takes precedence over any conflicting requirement above and in the previous documentation.
+
+## AI Training Phase — Before Production Deployment
+
+The AI training phase must be completed before deploying the application to production.
+
+### 1. Document Analysis and Dataset Preparation
+- Use Antigravity Desktop to analyze handwritten documents, PDFs, and images.
+- Extract and transcribe handwritten Tagalog text from these documents.
+- Create a structured, high-quality OCR training dataset containing handwritten images paired with their corresponding verified transcriptions.
+- Review, correct, and validate the dataset before training.
+
+### 2. Specialized AI Model Training
+- Select a lightweight Vision-Language (VL) AI model suitable for the available hardware.
+- Fine-tune the model using the prepared handwritten Tagalog dataset.
+- Continuously evaluate, refine, and retrain the model until it achieves near-100% transcription accuracy on independent, previously unseen test documents.
+- Optimize the trained model for local inference, low memory consumption, and efficient processing.
+
+### 3. AI Model Integration
+- Embed the trained and validated AI model into the production build of the application.
+- Ensure that the application can transcribe handwritten Tagalog documents independently without relying on Antigravity, Gemini API, or other external AI services.
+- Ensure that production transcription works entirely offline.
+
+### 4. Production Deployment
+- Deploy the application only after the embedded AI model has passed the required accuracy, performance, reliability, and integration tests.
+- The production application must contain the necessary inference components and trained model artifacts without requiring users to install AI training tools or development dependencies.
+
+### Important Architectural Requirement
+
+The AI training environment and the production application must remain separate. Antigravity Desktop, dataset preparation tools, and AI training dependencies are intended for the pre-production development and training phases only.
+
+The final production application must be lightweight, self-contained, and capable of performing accurate handwritten Tagalog transcription using its embedded AI model.
+
+Near-100% accuracy is the target, not an assumed or guaranteed result. Actual accuracy must be demonstrated through independent evaluation.
+
+Update the existing project plan, architecture, technical documentation, and development milestones to reflect this revised workflow. This adjustment must take precedence over any conflicting requirements in the previous documentation.

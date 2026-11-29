@@ -1,6 +1,13 @@
 # Scribe — Project plan
 
-PROJECT_DIRECTIVE.md is the authoritative specification. This plan records the Milestone 1 audit outcome and the decisions that follow from it. Architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Progress and gate evidence: [TASKS.md](TASKS.md).
+PROJECT_DIRECTIVE.md is the authoritative specification, and its **Amendment 1 (2026-11-29)** overrides anything that conflicts with it. Under the amendment:
+
+- The AI training phase is completed before production.
+- Datasets are prepared with Antigravity Desktop.
+- A lightweight vision-language model is selected and fine-tuned until it reaches its accuracy target on unseen documents.
+- The production app embeds only that validated model and runs offline, separate from all training tools.
+
+This plan records the Milestone 1 audit outcome and the decisions that follow from it. Architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Progress and gate evidence: [TASKS.md](TASKS.md).
 
 ## Audit outcome (2026-11-28)
 
@@ -26,8 +33,11 @@ PROJECT_DIRECTIVE.md is the authoritative specification. This plan records the M
 | PDF | pdfium-render + PDFium chromium/8125 DLL | Permissive licences (MIT/Apache, BSD-3); MuPDF/PyMuPDF rejected (AGPL-3.0) |
 | Originals | Copied once into `originals/<sha256>.<ext>`, read-only, never modified | Source preservation |
 | Page images | Rendered on demand; render parameters recorded; disposable cache | 2,500 pages as 300 DPI PNG would be ~12 GB |
-| Teacher | Gemini REST `generateContent`, configurable model, default-deny transfer gate | Directive §3A, docs/TEACHER_STUDENT.md |
-| Student | TrOCR-base-handwritten (MIT) line recognizer + PaddleOCR detector (Apache-2.0) | Fine-tune, not from scratch; fits 8 GB with LoRA/frozen encoder, bf16 |
+| Builds | **Scribe Studio** (pre-production: dataset, Antigravity exchange, optional Gemini teacher, training, graduation) and **Scribe** (production: import, segmentation, review, offline transcription with the embedded model, exports, backup), both from one codebase. The production build excludes teacher, training and network code (M12) | Amendment 1: training environment and production app stay separate |
+| Dataset drafts | **Antigravity Desktop**, operated by the owner outside Scribe through a file exchange: Studio exports page and line images with a manifest, then imports the transcriptions back as drafts with provenance (M11). Humans review and verify every line | Amendment 1 §1 |
+| Gemini teacher | Gemini REST `generateContent` (M3), kept as an optional Studio tool with the default-deny transfer gate; never in production | Preserves working code; Amendment 1 §3 |
+| Student | A lightweight vision-language model chosen by measured benchmark (M13). TrOCR-base-handwritten (vision encoder + text decoder, 334M parameters, MIT) is the integrated baseline candidate: it fine-tunes in 5.4 GB VRAM and already runs in Rust | Amendment 1 §2; fits 8 GB |
+| Embedded model | Bundled by the installer beside the exe in `models/builtin/` with `model.json` checksums, verified before every load. Development builds embed the base model as a placeholder (experimental mode only). A production installer embeds only a graduated, approved model (M15) | Amendment 1 §3–4 |
 | Inference | **candle** (pure Rust TrOCR), adopted in M7 instead of ONNX Runtime | No export step or second weight copy; parity measured at 0.89% disagreement CER; see docs/RUST_INFERENCE.md |
 | Training | Separate Python venv in `training/.venv`, base weights in `training/.hf-cache`; manifest/artifact contract | Rust stays the production runtime; private data stays in the data folder |
 
@@ -45,6 +55,25 @@ PROJECT_DIRECTIVE.md is the authoritative specification. This plan records the M
 | 8 | Human-in-the-loop learning | Verified corrections to candidates, retrain, rollback |
 | 9 | Full UI and hardening | Exports, backup/restore, storage guardrails, access controls |
 | 10 | E2E, packaging, release | Clean-machine install without Python, offline E2E, owner sign-off |
+
+### Revised workflow (Amendment 1)
+
+Milestones 1–10 built the components. The amendment orders the remaining work into a pre-production training phase followed by a production deployment:
+
+| Stage | Milestones | Where it runs |
+|---|---|---|
+| A. Document analysis and dataset preparation | M2 (import, segmentation), **M11** (Antigravity exchange), M4 (review, verification, snapshots) | Scribe Studio + Antigravity Desktop |
+| B. Specialized model training | **M13** (choose a lightweight VL model), M5 (fine-tuning), **M14** (evaluate, refine, retrain to target), M6 (graduation) | Scribe Studio + `training/` (GPU workstation) |
+| C. Model integration | **M12** (separate production build), M7 (Rust inference), **M15** (embed the validated model) | Production build |
+| D. Production deployment | **M15** release gates (accuracy, performance, reliability, integration, clean-machine install, sign-off) | End-user machines |
+
+| # | Scope | Gate |
+|---|---|---|
+| 11 | Antigravity dataset exchange | Studio exports approved letters (page and line images and a manifest) and imports Antigravity transcriptions as provenance-tagged drafts. Round-trip tests on synthetic fixtures; one authorized real batch |
+| 12 | Studio and production separation | Production build has no teacher, Antigravity, training or network code (asserted by test). Offline E2E on the production build; Studio keeps every tool |
+| 13 | Lightweight vision-language model selection | TrOCR-base against one or two approved small VLM candidates on the same verified validation set: accuracy, fine-tuning VRAM, CPU/GPU latency, memory, disk, Rust runtime support, licence. Decision recorded with measurements |
+| 14 | Train to target | Fine-tune, evaluate on locked unseen test documents, fix data and retrain until the owner-set thresholds pass (near-100% target, e.g. strict CER ≤ 1%). Optimize for local inference (quantization, optional GPU). Every iteration recorded |
+| 15 | Embed and release | The graduated model is staged into the production installer with checksums. Parity ≤ 1%, performance and memory budget, reliability, clean-machine install and owner sign-off. Only then is the production build deployed |
 
 ## Storage plan (estimates, not measurements)
 
@@ -80,3 +109,6 @@ Accuracy on real handwritten Tagalog letters has **not** been measured: it needs
 7. Windows 11 Home has no BitLocker; encryption at rest is an open decision.
 8. PDFium parses untrusted PDFs in-process; a parser crash ends the app. Subprocess isolation is a hardening item for M9.
 9. Image-only boundary detection (M2) cannot read salutations or signatures; every proposed letter needs review until text signals exist.
+10. **Near-100% accuracy may not be reachable** with the available letters, reviewers and an 8 GB GPU. If the thresholds are not met, production deployment waits. Criteria are never relaxed silently, and the gap is reported with the measured numbers.
+11. Antigravity Desktop sends the letters it analyzes to Google's cloud models. It needs the same organizational and data-owner approval as Gemini, plus a review of Antigravity's terms and data-use settings. Claude Code never receives letters.
+12. A general vision-language model may be more accurate but slower and larger than TrOCR. On CPU it may miss the speed budget, and a model over about 2 GB cannot fit in one NSIS installer. M13 must weigh accuracy against these limits.

@@ -1,8 +1,31 @@
 # Desktop architecture
 
-The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications. Milestone 1 found no existing Rust application, so Scribe is built fresh (see PROJECT_PLAN.md).
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Milestone 1 found no existing Rust application, so Scribe is built fresh (see PROJECT_PLAN.md).
 
-Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF handling and local inference (candle; see RUST_INFERENCE.md). The React UI talks to it only through typed Tauri commands and a read-only `scribe://` image protocol. There is no HTTP server. Ordinary operation is offline; only explicitly authorized teacher requests (M3) use the network.
+Scribe is a Tauri 2 desktop application. The Rust backend owns all data, PDF handling and local inference (candle; see RUST_INFERENCE.md). The React UI talks to it only through typed Tauri commands and a read-only `scribe://` image protocol. There is no HTTP server. Ordinary operation is offline; only explicitly authorized teacher requests (M3), in the pre-production build, use the network.
+
+## Pre-production and production builds (directive Amendment 1)
+
+The AI training environment and the production application are separate. Both are built from this one codebase. The production build leaves out the pre-production modules at compile time (M12), so the code does not exist there, rather than being hidden.
+
+| | **Scribe Studio** (pre-production, development workstation) | **Scribe** (production, end users) |
+|---|---|---|
+| Import, segmentation, review, exports, backup | yes | yes |
+| Antigravity exchange: export letters, import transcription drafts (M11) | yes | no |
+| Gemini teacher, cost and transfer gate (M3) | optional | no |
+| Dataset snapshots, training runs, graduation, model registry | yes | no |
+| Offline transcription | embedded base model (experimental) or registered candidates | **embedded validated model only** |
+| Network access | only authorized teacher requests | none |
+| Python / training dependencies | separate `training/` venv | none |
+
+```
+Antigravity Desktop (owner, cloud) ⇄ Studio exchange folder ─▶ drafts ─▶ human review ─▶ verified line pairs ─▶ snapshot
+snapshot ─▶ training/ (Python, GPU) ─▶ model package ─▶ graduation on locked unseen letters ─▶ approval
+approved package ─▶ staged into the production installer (models/builtin, checksummed) ─▶ offline transcription
+production corrections ─▶ exported to Studio as verified candidates ─▶ next training round (never trained in production)
+```
+
+The embedded model sits beside the executable in `models/builtin/` with its `model.json` checksums. `models::verify` re-hashes it before every load. Today that folder holds the development placeholder, Microsoft's unmodified `trocr-base-handwritten` fetched by `scripts/fetch-model.ps1`. It is recorded as a registry candidate on first use, so it runs only in experimental mode. A production installer must instead embed a model that passed graduation (M15).
 
 ## Repository layout
 
@@ -27,6 +50,7 @@ crates/scribe-core/        domain library, no UI dependency, fully unit-tested
 app/                       Vite + React + TypeScript UI
 app/src-tauri/             Tauri shell: commands (main.rs, review.rs, model_cmds.rs), scribe:// protocol
 third_party/pdfium/        fetched PDFium DLL and licences (checksum-pinned, not committed)
+third_party/trocr-base-handwritten/   embedded model staged for the installer (fetch-model.ps1; not committed)
 training/                  Python training, evaluation, parity, export (separate venv)
 ```
 

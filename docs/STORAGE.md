@@ -5,6 +5,6 @@ Keep source under 100 MB excluding Git history/dependencies. Separate private st
 
 
 
-The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications. Preserve the existing Rust application; audit before selecting frameworks.
+The owner-supplied PROJECT_DIRECTIVE.md takes precedence over all earlier SulatAI plans and these supporting specifications, and its Amendment 1 (2026-11-29) takes precedence over everything else: datasets are prepared with Antigravity Desktop before production, the training environment stays separate, and the production app runs offline with an embedded, validated model. Preserve the existing Rust application; audit before selecting frameworks.
 
-Gemini is the required reference teacher integration; transfers require approval. Rust production inference is required; ONNX is a candidate runtime. Include Rust build and export peaks in storage estimates.
+Antigravity Desktop drafts reference transcriptions in pre-production (Amendment 1); the Gemini API teacher remains an optional pre-production tool. Every transfer of letters requires approval, and neither is used by the production app. Rust production inference is required; ONNX is a candidate runtime. Include Rust build and export peaks in storage estimates.

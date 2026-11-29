@@ -13,7 +13,7 @@ Use Python 3.11 and an NVIDIA driver that supports CUDA 13.0. This needs about 3
 
 ## Workflow
 
-1. **Dataset.** In Scribe, verify transcripts, save line layouts and grant training permission, then go to **Dataset → Create snapshot**. Snapshots are immutable, and `test.jsonl` is never read by training.
+1. **Dataset.** In pre-production (directive Amendment 1), drafts come from Antigravity Desktop through the Studio exchange (M11), from Gemini, or from a reviewer typing them. Training never starts from drafts. In Scribe, verify transcripts, save line layouts and grant training permission, then go to **Dataset → Create snapshot**. Snapshots are immutable, and `test.jsonl` is never read by training.
 2. **Train.** Use **Models → Training → Start training run**, or the command line:
    ```
    training/.venv/Scripts/python training/train.py --snapshot <data>/datasets/v0001 --out <data>/checkpoints/run-0001

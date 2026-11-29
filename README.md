@@ -2,7 +2,13 @@
 
 Desktop application for faithful transcription of handwritten Tagalog letters. Scribe imports scanned PDFs and images, separates individual letters, builds a human-verified reference dataset (with Gemini as an optional, authorized "teacher"), trains a specialized handwriting model, and transcribes offline with that model in Rust.
 
-**Status (2026-11-29):** all ten milestones are implemented and tested on synthetic data. Gates that need real letters, a Gemini key and authorization, or a second machine are still open; see [TASKS.md](TASKS.md). **No accuracy on real handwriting has been measured yet.**
+**Status (2026-11-29):** milestones 1–10 are implemented and tested on synthetic data. The owner's [directive Amendment 1](PROJECT_DIRECTIVE.md) adds a pre-production training phase before any production deployment:
+
+1. **Dataset preparation:** Antigravity Desktop drafts transcriptions and humans verify them.
+2. **Model training:** a lightweight vision-language model is selected and fine-tuned until it reaches the near-100% target on unseen documents.
+3. **Integration:** that validated model is embedded in an offline production build, kept separate from all training tools.
+
+Milestones 11–15 cover this; see [PROJECT_PLAN.md](PROJECT_PLAN.md) and [TASKS.md](TASKS.md). Current installers are **pre-production builds**. **No accuracy on real handwriting has been measured yet.**
 
 ## What it does
 
@@ -11,7 +17,7 @@ Desktop application for faithful transcription of handwritten Tagalog letters. S
 - **Review.** Side-by-side handwriting and transcript, highlighting of uncertain words and `[illegible]`, line bands synchronized with the text, manual (blind) transcription, and verified / corrected / rejected / ambiguous statuses.
 - **Dataset.** Writer groups, labels and training permission per letter; permanent grouped train/val/test splits; immutable snapshots.
 - **Models.** A checksum-verified registry. Graduation compares a candidate with Gemini and with the active model on identical held-out letters. Promotion needs an approver, and rollback is always available.
-- **Local transcription.** A pure-Rust TrOCR runtime (candle), offline, with progress and cancellation.
+- **Local transcription, no key needed.** A pure-Rust TrOCR runtime (candle), offline, with progress and cancellation. The installer embeds the model it transcribes with. In pre-production builds that is a placeholder, Microsoft's unmodified `trocr-base-handwritten` (MIT, about 1.3 GB). It is not trained on your letters, runs only in experimental mode, and has no measured accuracy on Tagalog handwriting. A production build will embed only a fine-tuned model that has passed graduation (M15).
 - **Operations.** Exports (DOCX, PDF, TXT, JSON, library CSV), verified backup and restore, storage guardrails, search, and an access-restricted data folder.
 
 ## Repository
@@ -36,6 +42,7 @@ Run the app, starting in the repository root (PowerShell; the commands are on se
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-pdfium.ps1   # once: checksum-pinned PDFium
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-model.ps1    # once: built-in model, ~1.3 GB, checksum-pinned
 cd app
 npm ci
 npm run tauri dev     # opens Scribe; data folder C:\ScribeData (set SCRIBE_DATA to use another)
@@ -44,13 +51,14 @@ npm run tauri dev     # opens Scribe; data folder C:\ScribeData (set SCRIBE_DATA
 Tests, from the repository root (in a second terminal while the app runs):
 
 ```powershell
-cargo test --workspace                           # 53 Rust tests, all on synthetic fixtures
+cargo test --workspace                           # 54 Rust tests, all on synthetic fixtures
 cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests    # metric definitions shared with Rust
 ```
 
 - **Installer:** see [docs/RELEASE.md](docs/RELEASE.md). `npx tauri build` in `app` produces `target\release\bundle\nsis\Scribe_<version>_x64-setup.exe`.
-- **Gemini (optional):** paste an API key under **Settings**. It is stored in Windows Credential Manager. The `GEMINI_API_KEY` environment variable also works. Every batch still needs explicit authorization.
+- **Gemini (optional, pre-production only):** Scribe works without a key. To get Gemini reference drafts, paste an API key under **Settings**. It is stored in Windows Credential Manager. The `GEMINI_API_KEY` environment variable also works. Every batch still needs explicit authorization. Antigravity Desktop is the primary dataset tool under Amendment 1 (exchange planned in M11).
+- **Model files stay out of git:** `fetch-model.ps1` downloads the embedded model into `third_party/` (ignored), and the installer bundles it from there. Models trained on private letters are never committed.
 - **Training (optional, NVIDIA GPU):** see [training/README.md](training/README.md).
 
 Letters, databases, model weights, datasets and keys are never committed (see `.gitignore`). Never put private letters in issues or test fixtures.
