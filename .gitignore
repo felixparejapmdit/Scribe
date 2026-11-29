@@ -1,27 +1,86 @@
-# Build outputs
+# Scribe keeps only source, documentation, configuration, dependency manifests, training, dataset and
+# evaluation scripts, and model manifests in git. Everything below stays local; .githooks/ blocks
+# accidental commits of large files, models, documents, datasets and secrets (docs/REPOSITORY.md).
+
+# Build outputs, dependencies and installers
 /target/
 **/node_modules/
 /app/dist/
 /app/src-tauri/gen/
 /app/test-results/
 /app/playwright-report/
+*.exe
+*.msi
+*.dll
+*.pdb
+*.lib
 
-# Fetched binaries and runtimes (checksum-pinned, re-fetch with scripts/)
+# Fetched binaries, runtimes and the staged placeholder model (re-fetch with scripts/)
 /third_party/
 
-# Private data, models and secrets must never be committed
-*.sqlite
-*.sqlite-*
-*.safetensors
-*.onnx
-*.ckpt
-*.pt
-.env
-.env.*
-/ScribeData/
+# Python environments and caches
 /training/.venv/
-
-# Python bytecode
+**/.venv/
 __pycache__/
 *.pyc
+
+# Model weights, adapters and caches (manifests in model-manifests/ say how to re-download them)
 /training/.hf-cache/
+.hf-cache/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.gguf
+*.ggml
+*.h5
+*.tflite
+*.npz
+*.npy
+*.pkl
+*.pickle
+adapter_config.json
+/checkpoints/
+/training/runs/
+/training/outputs/
+
+# Private data: letters, scans, datasets, exchange folders, databases, transcripts
+/ScribeData/
+/datasets/
+/exchange/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.jsonl
+*.parquet
+*.arrow
+*.pdf
+*.tif
+*.tiff
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+*.bmp
+*.docx
+*.log
+!/app/src-tauri/icons/*.png
+
+# Archives and secrets
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+credentials*.json
+*secret*

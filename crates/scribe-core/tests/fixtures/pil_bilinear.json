@@ -1,0 +1,46 @@
+{
+ "filter": "Pillow Image.BILINEAR to 384x384",
+ "pillow": "13.0.0",
+ "cases": [
+  {
+   "width": 300,
+   "height": 50,
+   "sha256": "56067735d037d56b000fac916159afe150b1ed11430ffd638bc14607dd29e3d5"
+  },
+  {
+   "width": 1000,
+   "height": 40,
+   "sha256": "ed8f36e66d6c8eae1c23832ec80f79f173a5b5b66ea004e6f050c64574ee7367"
+  },
+  {
+   "width": 1600,
+   "height": 60,
+   "sha256": "0f56b401ebca946f2dd95477a473cf095452db695b12d04dba5d32a29549e143"
+  },
+  {
+   "width": 200,
+   "height": 500,
+   "sha256": "2266480dde1dace68cecea22690aa2f1ee857493c55079f99ddc8793b9bab3e9"
+  },
+  {
+   "width": 250,
+   "height": 700,
+   "sha256": "e925f6c155cfd20fab07fdb48950b76d544786ad974df882d008ecb533476da1"
+  },
+  {
+   "width": 500,
+   "height": 500,
+   "sha256": "6bced00ef2efec865bf2be447ebbc62f6963ecfa47d1f7621add37d019d34324"
+  },
+  {
+   "width": 384,
+   "height": 200,
+   "sha256": "76e907033d090f4018f12befd56b891eb71f5559a20bfbae8e14818d174e6d52"
+  },
+  {
+   "width": 384,
+   "height": 384,
+   "sha256": "4833cdb1209e38d14b93ba483ecac18c428d5ff7bba7805a7fa2871082943b5e"
+  }
+ ]
+}

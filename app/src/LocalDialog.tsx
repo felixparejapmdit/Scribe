@@ -32,11 +32,14 @@ export function LocalDialog({ letters, model, experimental, onClose }: Props) {
       <div className="modal teacher-modal">
         <header>
           <h2 id="local-title">Local transcription{experimental ? " (experimental model)" : ""}</h2>
-          <p className="muted">Runs on this computer only. Results are drafts until a reviewer verifies them.</p>
+          <p className="muted">
+            Runs on this computer only. Results are drafts until a reviewer verifies them. Pages without saved lines use automatic line
+            detection: for the best result, check and save the lines on the Transcript tab first.
+          </p>
           {model?.startsWith("builtin-") && (
             <p className="inline-warn">
-              Built-in base model (Microsoft TrOCR, trained on English handwriting): not trained on your letters, and its accuracy on Tagalog
-              handwriting has not been measured. Expect errors; correct and verify every line.
+              Built-in base model (Microsoft TrOCR): a placeholder trained only on English handwriting. On Tagalog letters it mostly produces
+              English words, so use it to test the workflow, not as a draft to correct. The production model will be trained on verified letters.
             </p>
           )}
         </header>

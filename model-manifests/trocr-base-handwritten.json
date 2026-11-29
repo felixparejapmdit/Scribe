@@ -1,0 +1,46 @@
+{
+  "format": "scribe-model-manifest/1",
+  "id": "trocr-base-handwritten",
+  "repo": "microsoft/trocr-base-handwritten",
+  "revision": "eaacaf452b06415df8f10bb6fad3a4c11e609406",
+  "license": "mit",
+  "license_source": "model card metadata of microsoft/trocr-base-handwritten@eaacaf452b06, read 2026-11-29",
+  "role": "Baseline candidate (M13) and the unvalidated development placeholder embedded in pre-production builds (scripts/fetch-model.ps1). English handwriting only; never the production model as is.",
+  "approved": "2026-11-28 by the owner (M5 baseline)",
+  "total_bytes": 1334746073,
+  "files": {
+    "config.json": {
+      "size": 4165,
+      "git_sha1": "77ca481534a03a5050a452b5e66eeb6b33655cef"
+    },
+    "generation_config.json": {
+      "size": 190,
+      "git_sha1": "209d1d39a6767d115b4ebff7ba46fe9c1739e90e"
+    },
+    "merges.txt": {
+      "size": 456318,
+      "git_sha1": "226b0752cac7789c48f0cb3ec53eda48b7be36cc"
+    },
+    "model.safetensors": {
+      "size": 1333384464,
+      "sha256": "25a40cddc7e6120140a3d5b9e3dd3878a92ada7b4f312953ab22edc19c2a5acc"
+    },
+    "preprocessor_config.json": {
+      "size": 224,
+      "git_sha1": "f6f37e38a43eb75f83f8413557dd71ec2168185b"
+    },
+    "special_tokens_map.json": {
+      "size": 772,
+      "git_sha1": "e97d1993365bb21c88f390e8703e4c1af564821f"
+    },
+    "tokenizer_config.json": {
+      "size": 1118,
+      "git_sha1": "8a1587ff662748498a14db272b5c3eb58ec7da95"
+    },
+    "vocab.json": {
+      "size": 898822,
+      "git_sha1": "0a39732b2d8be8e493cab3da68b68cc3e28221de"
+    }
+  },
+  "download": "python training/fetch_models.py fetch trocr-base-handwritten"
+}

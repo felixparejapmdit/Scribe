@@ -1,0 +1,3 @@
+#!/bin/sh
+# Re-checks every new object being pushed, including commits made with --no-verify (.githooks/guard.sh).
+exec sh "$(git rev-parse --show-toplevel)/.githooks/guard.sh" push

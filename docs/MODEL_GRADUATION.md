@@ -1,5 +1,15 @@
 # Graduation
 
+**Owner decision (2026-11-29): the accuracy gate is strict CER ≤ 1%** on independent, previously unseen, human-verified test letters (scribe-norm-1 strict mode: no case or punctuation folding). The following are always reported next to it and judged by the owner:
+- normalized CER;
+- strict and normalized WER, and exact line match;
+- CER on names, dates and numbers;
+- inserted text (characters not in the reference) and lines missed or added;
+- the worst letter and the worst writer group;
+- CPU time per line and per page.
+
+The test-set references are typed by **authorized human reviewers without AI drafts**. The Studio graduation defaults (`GraduationConfig`) follow this at M14.
+
 **Amendment 1 (2026-11-29):**
 - **Gate:** graduation decides which model the production build may embed. A candidate passes only when it meets owner-set CER/WER thresholds on independent, previously unseen, human-verified test documents. The target is near-100% accuracy (for example strict CER ≤ 1%), and it must be demonstrated, never assumed.
 - **Further requirements:** no significant category regression, a validated reproducible artifact, parity of the Rust runtime (≤ 1%), the performance and memory budget, integration tests and administrator approval.

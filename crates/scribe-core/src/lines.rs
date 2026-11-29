@@ -43,9 +43,19 @@ pub fn detect(img: &RgbImage) -> Vec<Band> {
         seen * 2 >= total
     });
     let threshold = paper.unwrap_or(255) as i32 - 50;
+    let dark: Vec<bool> = img.pixels().map(|p| (luma(p) as i32) < threshold).collect();
+    let is_dark = |x: u32, y: u32| dark[(y * w + x) as usize];
+    // Around a photographed page the table or background is dark across most of a column or row;
+    // handwriting never is. Left in, it dwarfed short lines (date, greeting) so they went undetected.
     let (x0, x1) = (w / 25, w - w / 25);
+    let paper_cols: Vec<u32> = (x0..x1).filter(|&x| (0..h).filter(|&y| is_dark(x, y)).count() * 2 < h as usize).collect();
     let profile: Vec<f32> = (0..h)
-        .map(|y| (x0..x1).filter(|&x| (luma(img.get_pixel(x, y)) as i32) < threshold).count() as f32)
+        .map(|y| {
+            let n = paper_cols.iter().filter(|&&x| is_dark(x, y)).count();
+            // Background rows run from edge to edge; text, even a solid ruled bar, stops at the margins.
+            let edge_to_edge = matches!((paper_cols.first(), paper_cols.last()), (Some(&a), Some(&b)) if is_dark(a, y) && is_dark(b, y));
+            if edge_to_edge && n * 2 >= paper_cols.len() { 0.0 } else { n as f32 }
+        })
         .collect();
 
     let k = (h / 300).max(1) as usize;
@@ -197,7 +207,11 @@ pub fn crop_band(page: &RgbImage, band: Band) -> RgbImage {
         seen >= half
     });
     let threshold = paper.unwrap_or(255) as i32 - 50;
-    let inked = |x: u32| (0..strip.height()).any(|y| luma(strip.get_pixel(x, y)) < threshold);
+    // Ink, not background: a column dark over the whole strip is the table around a photo.
+    let inked = |x: u32| {
+        let n = (0..strip.height()).filter(|&y| luma(strip.get_pixel(x, y)) < threshold).count();
+        n > 0 && n < strip.height() as usize
+    };
     let (Some(left), Some(right)) = ((0..w).find(|&x| inked(x)), (0..w).rev().find(|&x| inked(x))) else {
         return strip;
     };
@@ -227,6 +241,36 @@ mod tests {
             assert!(b[0] <= core && b[1] >= core + 0.012, "band {i} {b:?} misses its line");
         }
         validate(&bands).unwrap();
+    }
+
+    /// A photographed page: dark table above the paper and along its right edge, two short heading
+    /// lines, then five long body lines, all with sparse ink like handwriting. Returns the line centres.
+    fn photo() -> (RgbImage, Vec<u32>) {
+        let headings = [170u32, 230];
+        let body: Vec<u32> = (0..5).map(|i| 330 + 120 * i).collect();
+        let img = RgbImage::from_fn(800, 1000, |x, y| {
+            if y < 120 || x >= 740 {
+                return image::Rgb([58, 52, 46]);
+            }
+            let ink = headings.iter().any(|&t| (t..t + 12).contains(&y) && (80..300).contains(&x))
+                || body.iter().any(|&t| (t..t + 12).contains(&y) && (80..700).contains(&x));
+            image::Rgb(if ink && x % 5 == 0 { [30, 30, 70] } else { [240, 235, 220] })
+        });
+        (img, headings.iter().chain(&body).map(|t| t + 6).collect())
+    }
+
+    #[test]
+    fn photo_background_does_not_hide_short_lines() {
+        let (img, centres) = photo();
+        let bands = detect(&img);
+        assert_eq!(bands.len(), centres.len(), "one band per line: {bands:?}");
+        for (b, c) in bands.iter().zip(&centres) {
+            let c = *c as f32 / img.height() as f32;
+            assert!(b[0] <= c && c <= b[1], "band {b:?} misses the line at {c}");
+        }
+        // Line crops stop at the paper: the dark strip on the right is not "ink".
+        let crop = crop_band(&img, bands[2]);
+        assert!(crop.width() < 700, "crop runs into the background: {} px", crop.width());
     }
 
     #[test]

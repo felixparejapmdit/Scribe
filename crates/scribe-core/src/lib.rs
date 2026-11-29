@@ -25,6 +25,7 @@ pub mod teacher;
 #[cfg(feature = "studio")]
 pub mod training;
 pub mod transcript;
+pub mod trocr;
 
 pub use error::{Error, Result};
 pub use store::Store;

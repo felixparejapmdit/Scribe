@@ -165,7 +165,8 @@ pub fn gemini_reply(transcription: &serde_json::Value) -> String {
 pub fn tiny_package(root: &Path, id: &str) -> PathBuf {
     use candle_core::{DType, Device};
     use candle_nn::{VarBuilder, VarMap};
-    use candle_transformers::models::{trocr, vit};
+    use candle_transformers::models::vit;
+    use scribe_core::trocr; // the corrected TrOCR, so the tiny model has every tensor the real one has
     use serde_json::json;
     use std::fs;
     let dir = root.join(id);

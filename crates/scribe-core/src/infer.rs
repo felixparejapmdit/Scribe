@@ -12,8 +12,9 @@ use crate::store::Store;
 use crate::transcript::{self, Line, NewTranscript, PageText, Transcript};
 use candle_core::{DType, Device, IndexOp, Tensor};
 use candle_nn::VarBuilder;
-use candle_transformers::models::{trocr, vit};
-use image::{imageops::FilterType, RgbImage};
+use crate::trocr;
+use candle_transformers::models::vit;
+use image::RgbImage;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -46,6 +47,72 @@ fn byte_decoder() -> HashMap<char, u8> {
         }
     }
     bytes.into_iter().zip(chars).map(|(b, c)| (char::from_u32(c).expect("valid char"), b as u8)).collect()
+}
+
+/// Pillow's `Image.resize(size, BILINEAR)` (Resample.c, 8 bits per channel), reproduced exactly:
+/// antialiased triangle weights, 22-bit fixed point, horizontal pass first. The Python image processor
+/// resizes this way, so the model sees identical pixels in training and in the app
+/// (tests/fixtures/pil_bilinear.json, written by training/tests/make_resize_fixture.py).
+pub fn resize_like_pil(img: &RgbImage, width: u32, height: u32) -> RgbImage {
+    const PRECISION: u32 = 22;
+    /// Per output index: first input index, its weights (fixed point).
+    fn weights(in_size: u32, out_size: u32) -> Vec<(usize, Vec<i64>)> {
+        let scale = in_size as f64 / out_size as f64;
+        let filterscale = scale.max(1.0);
+        let support = filterscale; // the bilinear filter's support is 1
+        let ss = 1.0 / filterscale; // Pillow multiplies by the reciprocal; dividing rounds differently
+        (0..out_size)
+            .map(|xx| {
+                let center = (xx as f64 + 0.5) * scale;
+                let xmin = ((center - support + 0.5) as i64).max(0) as usize;
+                let xmax = ((center + support + 0.5) as i64).min(in_size as i64) as usize - xmin;
+                let w: Vec<f64> = (0..xmax)
+                    .map(|x| {
+                        let t = (((x + xmin) as f64 - center + 0.5) * ss).abs();
+                        if t < 1.0 { 1.0 - t } else { 0.0 }
+                    })
+                    .collect();
+                let total: f64 = w.iter().sum();
+                let fixed = w
+                    .iter()
+                    .map(|&v| {
+                        let v = if total != 0.0 { v / total } else { v } * (1u64 << PRECISION) as f64;
+                        (if v < 0.0 { v - 0.5 } else { v + 0.5 }) as i64
+                    })
+                    .collect();
+                (xmin, fixed)
+            })
+            .collect()
+    }
+    fn clip8(v: i64) -> u8 {
+        (v >> PRECISION).clamp(0, 255) as u8
+    }
+    /// One pass along x (horizontal) or y, to `size` pixels along that axis.
+    fn pass(img: &RgbImage, size: u32, horizontal: bool) -> RgbImage {
+        let (w, h) = img.dimensions();
+        let k = weights(if horizontal { w } else { h }, size);
+        let (ow, oh) = if horizontal { (size, h) } else { (w, size) };
+        RgbImage::from_fn(ow, oh, |x, y| {
+            let (start, kk) = &k[if horizontal { x } else { y } as usize];
+            let mut px = [0u8; 3];
+            for (c, out) in px.iter_mut().enumerate() {
+                let ss = kk.iter().enumerate().fold(1i64 << (PRECISION - 1), |ss, (i, &kv)| {
+                    let p = if horizontal { img.get_pixel((start + i) as u32, y) } else { img.get_pixel(x, (start + i) as u32) };
+                    ss + p[c] as i64 * kv
+                });
+                *out = clip8(ss);
+            }
+            image::Rgb(px)
+        })
+    }
+    // Pillow does first the pass that leaves the smaller intermediate image (horizontal on a tie);
+    // the order changes the rounding, so it must match.
+    let (w_in, h_in) = img.dimensions();
+    if (w_in as u64) * (height as u64) < (width as u64) * (h_in as u64) {
+        pass(&pass(img, height, false), width, true)
+    } else {
+        pass(&pass(img, width, true), height, false)
+    }
 }
 
 fn read_json(path: &Path) -> Result<serde_json::Value> {
@@ -121,7 +188,7 @@ impl Student {
 
     fn preprocess(&self, img: &RgbImage) -> Result<Tensor> {
         let s = self.size;
-        let resized = image::imageops::resize(img, s, s, FilterType::Triangle);
+        let resized = resize_like_pil(img, s, s);
         let n = (s * s) as usize;
         let mut data = vec![0f32; 3 * n];
         for (i, p) in resized.pixels().enumerate() {
@@ -317,5 +384,25 @@ mod tests {
         // "ñ" is bytes C3 B1, which byte-level BPE writes as "Ã±"; a space is "Ġ".
         let bytes: Vec<u8> = "MahalĠkongĠNiÃ±o".chars().map(|c| d[&c]).collect();
         assert_eq!(String::from_utf8(bytes).unwrap(), "Mahal kong Niño");
+    }
+
+    /// Same formula as `pattern` in training/tests/make_resize_fixture.py.
+    fn pattern(w: u32, h: u32) -> RgbImage {
+        RgbImage::from_fn(w, h, |x, y| {
+            let (x, y) = (x as i64, y as i64);
+            image::Rgb([((x * 7 + y * 13) % 256) as u8, ((x * x + y * 3) % 256) as u8, (((x ^ y) * 5) % 256) as u8])
+        })
+    }
+
+    #[test]
+    fn resize_matches_pillow_bilinear_exactly() {
+        use sha2::{Digest, Sha256};
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/pil_bilinear.json")).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let (w, h) = (case["width"].as_u64().unwrap() as u32, case["height"].as_u64().unwrap() as u32);
+            let out = resize_like_pil(&pattern(w, h), 384, 384);
+            let sha: String = Sha256::digest(out.as_raw()).iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(sha, case["sha256"].as_str().unwrap(), "{w}x{h} differs from Pillow");
+        }
     }
 }

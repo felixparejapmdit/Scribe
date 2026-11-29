@@ -9,7 +9,17 @@ python -m venv training/.venv
 training/.venv/Scripts/python -m pip install --no-cache-dir -r training/requirements.txt
 ```
 
-Use Python 3.11 and an NVIDIA driver that supports CUDA 13.0. This needs about 3.2 GB for PyTorch 2.14.1 (CUDA 13.0) and transformers 5.24.1. The base model (`microsoft/trocr-base-handwritten`, MIT licence, pinned revision, about 1.3 GB) downloads into `training/.hf-cache` on first use.
+Use Python 3.11 and an NVIDIA driver that supports CUDA 13.0. This needs about 3.2 GB for PyTorch 2.14.1 (CUDA 13.0) and transformers 5.24.1.
+
+Models come only from the pinned manifests in `model-manifests/`, into the shared model cache (`SCRIBE_MODEL_CACHE`, default `training/.hf-cache`, budget 15 GB). Training tools run offline, so fetch first:
+
+```
+training/.venv/Scripts/python training/fetch_models.py list
+training/.venv/Scripts/python training/fetch_models.py fetch trocr-base-handwritten     # 1.33 GB, MIT
+training/.venv/Scripts/python training/fetch_models.py fetch qwen3-vl-2b-instruct paddleocr-vl-1.6   # M13 candidates
+```
+
+Every file is checked against its manifest checksum, and repository Python code is never downloaded. See docs/REPOSITORY.md.
 
 ## Workflow
 

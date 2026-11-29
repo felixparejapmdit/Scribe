@@ -48,14 +48,17 @@ crates/scribe-core/        domain library, no UI dependency, fully unit-tested
   src/metrics.rs           scribe-norm-1 CER/WER (twin of training/scribe_train/metrics.py)
   src/models.rs            model packages, integrity, embedded and active model
   src/models/registry.rs   registration, graduation, approval, rollback (M6; Studio only)
-  src/infer.rs             candle TrOCR local inference (M7)
+  src/infer.rs             candle TrOCR local inference (M7); Pillow-exact image resize
+  src/trocr.rs             TrOCR model, corrected from candle 0.11.1 (loads all biases and the embedding layer norm)
   src/training.rs          separate training runs, export and registration (M8; Studio only)
   src/storage.rs, export.rs, backup.rs   guardrails, exports, backup and restore (M9)
 app/                       Vite + React + TypeScript UI
 app/src-tauri/             Tauri shell: commands (main.rs, review.rs, model_cmds.rs; studio_cmds.rs Studio only), scribe:// protocol
 third_party/pdfium/        fetched PDFium DLL and licences (checksum-pinned, not committed)
 third_party/trocr-base-handwritten/   embedded model staged for the installer (fetch-model.ps1; not committed)
-training/                  Python training, evaluation, parity, export (separate venv)
+training/                  Python training, evaluation, parity, export, fetch_models.py (separate venv; shared model cache)
+model-manifests/           pinned model sources: commit, licence, per-file checksums (weights never committed)
+.githooks/                 commit and push guard against models, letters, datasets and secrets (docs/REPOSITORY.md)
 ```
 
 All planned modules live in `scribe-core`; they would be split into separate crates only if compile times or dependency weight justify it. The Python training CLI exchanges versioned manifests and checksummed artifacts with Rust, never arbitrary commands.

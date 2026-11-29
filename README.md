@@ -29,7 +29,9 @@ Two products come from this repository: **Scribe Studio** (pre-production: datas
 |---|---|
 | `crates/scribe-core` | Domain library: store, ingest, render, segment, edit, teacher, exchange, transcript, lines, dataset, metrics, models, infer, training, storage, export, backup |
 | `app/` | Tauri 2 shell (`src-tauri/`) and React UI (`src/`) |
-| `training/` | Python training, evaluation, parity and packaging tools ([training/README.md](training/README.md)) |
+| `training/` | Python training, evaluation, parity and packaging tools, and `fetch_models.py` ([training/README.md](training/README.md)) |
+| `model-manifests/` | Pinned model sources: exact commit, licence and per-file checksums ([README](model-manifests/README.md)) |
+| `.githooks/` | Commit and push guard ([docs/REPOSITORY.md](docs/REPOSITORY.md)) |
 | `scripts/` | `fetch-pdfium.ps1` (checksum-pinned PDFium), `notices.py` (third-party notices) |
 | `docs/` | Specifications; [ARCHITECTURE](docs/ARCHITECTURE.md), [RUST_INFERENCE](docs/RUST_INFERENCE.md), [RELEASE](docs/RELEASE.md) |
 
@@ -44,6 +46,7 @@ Requirements (Windows 11, which includes WebView2):
 Run the app, starting in the repository root (PowerShell; the commands are on separate lines because Windows PowerShell 5.1 does not support `&&`):
 
 ```powershell
+git config core.hooksPath .githooks                                            # once: guard against committing models, letters or secrets
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-pdfium.ps1   # once: checksum-pinned PDFium
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-model.ps1    # once: built-in model, ~1.3 GB, checksum-pinned
 cd app
@@ -55,8 +58,8 @@ npm run production:dev   # or: the production app (no cloud, dataset or training
 Tests, from the repository root (in a second terminal while the app runs):
 
 ```powershell
-cargo test --workspace                           # 59 Rust tests (Studio build), all on synthetic fixtures
-cargo test --workspace --no-default-features     # the production build (35 tests, incl. its no-network check)
+cargo test --workspace                           # 61 Rust tests (Studio build), all on synthetic fixtures
+cargo test --workspace --no-default-features     # the production build (37 tests, incl. its no-network check)
 cargo clippy --workspace --all-targets
 python -m unittest discover -s training/tests    # metric definitions shared with Rust
 cd app
@@ -67,7 +70,7 @@ The end-to-end tests build each app in debug mode, start it with its own tempora
 
 - **Installers:** see [docs/RELEASE.md](docs/RELEASE.md). In `app`, `npm run production:build` produces `target\release\bundle\nsis\Scribe_<version>_x64-setup.exe` (production) and `npx tauri build` produces `Scribe Studio_<version>_x64-setup.exe`.
 - **Gemini (optional, pre-production only):** Scribe works without a key. To get Gemini reference drafts, paste an API key under **Settings**. It is stored in Windows Credential Manager. The `GEMINI_API_KEY` environment variable also works. Every batch still needs explicit authorization. Antigravity Desktop is the primary dataset tool under Amendment 1 (exchange planned in M11).
-- **Model files stay out of git:** `fetch-model.ps1` downloads the embedded model into `third_party/` (ignored), and the installer bundles it from there. Models trained on private letters are never committed.
+- **Models, data and secrets stay out of git** ([docs/REPOSITORY.md](docs/REPOSITORY.md)). `fetch-model.ps1` stages the embedded model in `third_party/` (ignored) for the installer. Training models come from the shared model cache via `training/fetch_models.py` and `model-manifests/`. Trained models, datasets and letters are backed up with Scribe's backup, never committed, and Git LFS is not used.
 - **Training (optional, NVIDIA GPU):** see [training/README.md](training/README.md).
 
 Letters, databases, model weights, datasets and keys are never committed (see `.gitignore`). Never put private letters in issues or test fixtures.

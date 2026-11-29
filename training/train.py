@@ -23,6 +23,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+from scribe_train import model_cache  # noqa: E402,F401  (shared model cache, offline; before transformers)
 import torch  # noqa: E402
 import transformers  # noqa: E402
 from transformers import TrOCRProcessor, VisionEncoderDecoderModel  # noqa: E402

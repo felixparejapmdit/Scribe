@@ -75,6 +75,32 @@ Milestones 1–10 built the components. The amendment orders the remaining work 
 | 14 | Train to target | Fine-tune, evaluate on locked unseen test documents, fix data and retrain until the owner-set thresholds pass (near-100% target, e.g. strict CER ≤ 1%). Optimize for local inference (quantization, optional GPU). Every iteration recorded |
 | 15 | Embed and release | The graduated model is staged into the production installer with checksums. Parity ≤ 1%, performance and memory budget, reliability, clean-machine install and owner sign-off. Only then is the production build deployed |
 
+### Revised AI plan (owner-approved 2026-11-29)
+
+**Why the base model failed on real letters** (investigated on synthetic data; evidence in TASKS.md):
+1. TrOCR-base learned only English handwriting. On unclear cursive its English bias wins and it writes English words.
+2. The line detector lost short lines on photographed pages: the background around the paper set its threshold.
+3. Crops holding several lines are unreadable (CER 61–71%).
+4. candle's TrOCR ignored 120 trained bias tensors and the embedding layer norm, so Rust and Python read some lines differently.
+
+Tokenizer, configuration and decoding were checked and are not at fault.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 0 | Line detection that ignores background around the paper; tall-band warnings; Rust resize bit-identical to Pillow; corrected TrOCR; clearer placeholder label | **Done**, with tests (TASKS.md) |
+| A | Dataset: Antigravity drafts, then human verification. Only verified lines are ground truth. Test-set references typed by authorized reviewers without AI drafts. Grown in steps (≈1,000, then ≈3,000 lines), measured at each step | Next; owner and reviewers |
+| B (M13) | Benchmark TrOCR-base (fine-tuned), Qwen3-VL-2B-Instruct and PaddleOCR-VL-1.6 on the same verified validation lines: accuracy, line and region input, line fidelity, VRAM, CPU latency, RAM, disk, licence, Rust parity | Models downloaded and checksum-verified (2026-11-29; 7.53 GB of weights); needs verified lines |
+| C (M14) | Fine-tune the chosen model (LoRA/QLoRA for a VLM within 8 GB; needs approval for `peft`) until strict CER ≤ 1% on unseen letters, with the additional metrics in docs/MODEL_GRADUATION.md | Pending |
+| D (M15) | Implement it in the Rust engine with layer-by-layer parity, measure quantization, decide installer packaging (a model of about 4 GB exceeds the current installer's 2 GB limit), graduation gates, clean-machine install, sign-off | Pending |
+
+**Decisions:**
+- Stage 0 approved.
+- Qwen3-VL-2B-Instruct and PaddleOCR-VL downloads approved with storage limits (model cache budget 15 GB, 30 GB free reserve).
+- Qwen2.5-VL-3B stays excluded (non-commercial licence).
+- Accuracy gate: strict CER ≤ 1% plus the additional metrics.
+- Test references typed by authorized human reviewers.
+- Repository and artifact policy: docs/REPOSITORY.md.
+
 ## Storage plan (estimates, not measurements)
 
 | Stage | Peak |

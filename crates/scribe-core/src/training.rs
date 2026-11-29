@@ -113,8 +113,8 @@ pub fn start(store: &Store, snapshot_version: i64, opts: &TrainOptions, by: &str
         .arg(&out)
         .args(["--epochs", &opts.epochs.to_string(), "--batch", &opts.batch.to_string(), "--accum", &opts.accum.to_string()])
         .args(["--lr", &opts.lr.to_string(), "--max-steps", &opts.max_steps.to_string()])
-        // One shared cache of public base-model weights next to the training scripts (not private data).
-        .env("HF_HOME", scripts.join(".hf-cache"))
+        // The model cache (SCRIBE_MODEL_CACHE, default training/.hf-cache) and offline mode are set by
+        // training/scribe_train/model_cache.py, so Studio and command-line runs use the same weights.
         .env("PYTHONUNBUFFERED", "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)

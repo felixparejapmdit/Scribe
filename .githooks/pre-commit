@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits of model weights, large files, letters, datasets and secrets (.githooks/guard.sh).
+exec sh "$(git rev-parse --show-toplevel)/.githooks/guard.sh" staged

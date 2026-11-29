@@ -32,8 +32,8 @@ Record commands, results, regressions, disk delta, risks and approval at every g
 5. A clean Windows 11 machine or VM for the install test, and a second drive for backups (M10).
 6. Approval to install the CUDA toolkit (≈3 GB) if GPU-speed local inference is wanted (M7 performance).
 7. ~~For Antigravity (M11): approval to send letters to it~~: the owner approved sending real letters to Antigravity on 2026-11-29 ("i approve real letters being sent to antigravity"). Still open: a review of Antigravity's terms and data-use settings, and the per-batch authorization that Studio records for each export.
-8. The exact meaning of "near-100%": the graduation thresholds (for example strict CER ≤ 1%, WER ≤ 3%) and the critical categories (names, dates, numbers) that must not regress (M14).
-9. Approval of which small vision-language models may be downloaded for the M13 benchmark.
+8. ~~"Near-100%"~~: decided 2026-11-29. Strict CER ≤ 1% on unseen letters, plus the additional metrics in docs/MODEL_GRADUATION.md; test references typed by authorized human reviewers.
+9. ~~Vision-language model downloads~~: Qwen3-VL-2B-Instruct and PaddleOCR-VL approved 2026-11-29 with storage limits; Qwen2.5-VL-3B excluded. Still to approve at Stage C: the `peft` package for LoRA fine-tuning.
 10. ~~Approval of the M11–M15 plan~~: M11 and M12 approved and started on 2026-11-29. M13–M15 still need approval at their gates (items 7–9).
 
 ## Milestone 1 record — 2026-11-28
@@ -92,6 +92,12 @@ All automated tests use synthetic data. No real letter was imported, sent to Gem
 
 **Engine decision:** candle instead of ONNX Runtime (rationale and measurements in docs/RUST_INFERENCE.md).
 
+**Disk:** C: free went from 154.2 GB (start) to 122.5 GB (31.7 GB used): Rust build cache 23.7 GB, training venv 3.2 GB, base model 1.2 GB, synthetic smoke checkpoints and exports 5.0 GB (scratch, disposable). This is over the 30 GB development budget because of rebuildable build cache; see the cleanup note below. It stays within the 50 GB cumulative budget and well above the 30 GB reserve.
+
+**After the crop fix (rebuilt release, fresh data folder):** the synthetic-trained smoke model transcribed the three sample letters (computer-rendered italic, *not handwriting*) with no invented trailing text, at 2.6–3.0 s per line on CPU. Remaining errors: "Itay"→"Italy", "tayong"→"kayong", "ako ng"→"Ako ñg"; line detection missed one indented signature line.
+
+**Cleanup:** removed the disposable smoke checkpoints, exports and test libraries, plus the rebuildable `target/debug/incremental` cache (10.3 GB). C: free is now 131.9 GB, so the project uses 22.3 GB in total (budget 30 GB development / 50 GB cumulative; reserve 30 GB).
+
 ## Milestones 11–12 record — 2026-11-29
 
 Approved by the owner on 2026-11-29 ("yes commit and push, then start M12 and M11"). All tests use synthetic data. No letter was exported, sent anywhere, or read by Claude Code.
@@ -116,11 +122,42 @@ Approved by the owner on 2026-11-29 ("yes commit and push, then start M12 and M1
 
 **Defect found and fixed:** the local transcription dialog's one-line warning (`white-space: nowrap` in dialog headers) widened the dialog's grid column, which pushed **Done** off-screen, so the dialog could not be closed. Dialogs now never exceed their width and header text wraps. Every result dialog in the tests asserts that Done is on screen; with the old stylesheet restored, the production suite fails on exactly that assertion.
 
-**Disk:** C: free went from 154.2 GB (start) to 122.5 GB (31.7 GB used): Rust build cache 23.7 GB, training venv 3.2 GB, base model 1.2 GB, synthetic smoke checkpoints and exports 5.0 GB (scratch, disposable). This is over the 30 GB development budget because of rebuildable build cache; see the cleanup note below. It stays within the 50 GB cumulative budget and well above the 30 GB reserve.
+## Transcription root causes, Stage 0 and repository hygiene — 2026-11-29
 
-**After the crop fix (rebuilt release, fresh data folder):** the synthetic-trained smoke model transcribed the three sample letters (computer-rendered italic, *not handwriting*) with no invented trailing text, at 2.6–3.0 s per line on CPU. Remaining errors: "Itay"→"Italy", "tayong"→"kayong", "ako ng"→"Ako ñg"; line detection missed one indented signature line.
+The owner reported English words instead of Tagalog from the built-in model. It was investigated with synthetic, font-rendered lines and pages only; no real letter was used or read.
 
-**Cleanup:** removed the disposable smoke checkpoints, exports and test libraries, plus the rebuildable `target/debug/incremental` cache (10.3 GB). C: free is now 131.9 GB, so the project uses 22.3 GB in total (budget 30 GB development / 50 GB cumulative; reserve 30 GB).
+| Finding | Evidence |
+|---|---|
+| TrOCR-base's English bias | Tagalog uses 2.08 word pieces per word vs English 1.01. Clean short lines: CER 2.6% Tagalog vs 2.2% English, WER 12.6% vs 6.3%. Long lines: CER 4.75% vs 1.4%. On real cursive the bias dominates. Font-rendered numbers are not real-handwriting accuracy |
+| Several lines in one crop | CER 61–71% |
+| Line detection on photographed pages | Synthetic page with dark background: 13 of 16 lines detected, all 4 heading lines lost. **After the fix: 16 of 16** on both photo variants and the clean page |
+| Rust vs Python | Before: 15 of 19 lines identical, disagreement CER 1.26%. Cause 1: resize filter (fixed: Rust now reproduces Pillow BILINEAR byte for byte). Cause 2: candle 0.11.1's TrOCR ignores 120 trained bias tensors and the embedding layer norm (fixed: corrected copy in `crates/scribe-core/src/trocr.rs`). **After: 19 of 19 identical, CER 0.0000** |
+| Tokenizer, configuration, decoding | No incompatibility. Beam search 4 vs greedy on short Tagalog lines: CER 2.59% → 2.16% |
+
+**Stage 0 delivered:**
+- Line detection ignores background around the paper, and crops stop at it.
+- Tall bands are flagged in the line editor.
+- The local transcription dialog advises saving lines first.
+- The placeholder model is labelled English-only in the dialog and on the Models page.
+- New tests:
+  - `lines::photo_background_does_not_hide_short_lines` (failed before the fix);
+  - `infer::resize_matches_pillow_bilinear_exactly`, with 8 sizes in `tests/fixtures/pil_bilinear.json` written by `training/tests/make_resize_fixture.py`.
+
+**Repository and models** (docs/REPOSITORY.md):
+- **Audit:** 124 tracked files, 1.0 MB of git objects, no model, letter, dataset, database or secret in any of the 16 commits.
+- **`.gitignore`** extended.
+- **`.githooks`** commit and push guard: 8 scenarios tested in a throwaway clone.
+- **`.gitattributes`** keeps the hooks LF.
+- **Shared model cache:** `scribe_train/model_cache.py`, offline by default.
+- **`training/fetch_models.py`** and `model-manifests/` for TrOCR-base, Qwen3-VL-2B-Instruct and PaddleOCR-VL-1.6. Licences were read from the official cards: MIT, Apache-2.0, Apache-2.0.
+
+**Commands:**
+- `cargo test --workspace`: 61 passed.
+- `cargo test --workspace --no-default-features`: 37 passed.
+- `cargo clippy` on both builds: 0 warnings.
+- Python metric tests: 3 passed.
+- `npx tsc --noEmit`: pass.
+- `npm run e2e`: 14 passed.
 
 ## Live Gemini attempt — 2026-11-28
 

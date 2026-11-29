@@ -827,6 +827,10 @@ mark.uncertain {
   border-color: rgb(185 28 28 / 0.6);
   background: rgb(185 28 28 / 0.06);
 }
+.band.tall {
+  border: 2px dashed rgb(217 119 6 / 0.9);
+  background: rgb(217 119 6 / 0.08);
+}
 .band.focus {
   background: rgb(13 148 136 / 0.18);
   border-color: var(--teal);

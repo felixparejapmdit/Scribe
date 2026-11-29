@@ -107,6 +107,10 @@ export function LinesOverlay({ letterId, letterVersion, pageId, lineCount, focus
   };
 
   const mismatch = layout && bands.length !== lineCount;
+  // A band much taller than the rest usually holds two or more handwritten lines, which a line model cannot read.
+  const heights = bands.map((b) => b[1] - b[0]).sort((a, b) => a - b);
+  const median = heights[Math.floor(heights.length / 2)] ?? 0;
+  const tall = bands.length >= 3 ? bands.flatMap((b, i) => (b[1] - b[0] > median * 1.8 ? [i] : [])) : [];
   return (
     <>
       <div className="lines-toolbar">
@@ -133,6 +137,12 @@ export function LinesOverlay({ letterId, letterVersion, pageId, lineCount, focus
         </button>
       </div>
       {error && <div className="lines-error">{error}</div>}
+      {tall.length > 0 && (
+        <div className="lines-error" role="status">
+          {tall.length === 1 ? "Line" : "Lines"} {tall.map((i) => i + 1).join(", ")} {tall.length === 1 ? "looks" : "look"} much taller than the
+          others and may hold several handwritten lines: select it and Split, or drag its edges, then Save lines.
+        </div>
+      )}
       <div className="image-scroll">
         <div className="image-stack" style={{ width: `${zoom * 100}%` }}>
           <img src={imageSrc} alt={imageAlt} draggable={false} />
@@ -141,7 +151,7 @@ export function LinesOverlay({ letterId, letterVersion, pageId, lineCount, focus
           {bands.map((b, i) => (
             <div
               key={i}
-              className={`band${i === sel ? " sel" : ""}${i === focusedLine ? " focus" : ""}${i >= lineCount ? " extra" : ""}`}
+              className={`band${i === sel ? " sel" : ""}${i === focusedLine ? " focus" : ""}${i >= lineCount ? " extra" : ""}${tall.includes(i) ? " tall" : ""}`}
               style={{ top: `${b[0] * 100}%`, height: `${(b[1] - b[0]) * 100}%` }}
               onPointerDown={(e) => {
                 e.stopPropagation();

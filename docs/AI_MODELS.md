@@ -1,5 +1,14 @@
 # Model selection
 
+**Owner decisions (2026-11-29), after the root-cause investigation (TASKS.md):**
+- **Approved for download** (with storage limits) and pinned in `model-manifests/`. Both licences were read from the official model cards; neither model is gated.
+  - **Qwen3-VL-2B-Instruct**: Apache-2.0, commit `89644892`, 4.27 GB.
+  - **PaddleOCR-VL-1.6**: Apache-2.0, commit `132c45f5`, 1.93 GB. Same architecture as PaddleOCR-VL 0.9B; the Paddle-format layout model is not fetched.
+- **Both** run natively in transformers 5.24.1, so no repository code is downloaded or run, and both have implementations in candle 0.11.1 (`qwen3_vl`, `paddleocr_vl`). Those must pass a layer-by-layer parity check before use: candle's own TrOCR silently ignored 120 trained bias tensors (`crates/scribe-core/src/trocr.rs`).
+- **Excluded:** Qwen2.5-VL-3B-Instruct, whose Qwen Research License allows only non-commercial research or evaluation, and which has no candle implementation.
+- **Baseline:** TrOCR-base-handwritten, fine-tuned. Its pretrained form reads English handwriting only and is never the production model as is.
+- **Dependency needing approval at Stage C:** LoRA/QLoRA fine-tuning of a VLM needs the `peft` package, which is not installed.
+
 **Amendment 1 (2026-11-29): select a lightweight vision-language (VL) model suitable for the available hardware (M13).**
 
 - **Integrated baseline:** TrOCR-base-handwritten, an image-to-text transformer (ViT encoder + text decoder, about 334M parameters, MIT). It already runs in Rust (candle), fine-tunes in 5.4 GB of VRAM, and is embedded in development builds as the zero-shot placeholder.
