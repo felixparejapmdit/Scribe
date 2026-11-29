@@ -33,6 +33,12 @@ export function LocalDialog({ letters, model, experimental, onClose }: Props) {
         <header>
           <h2 id="local-title">Local transcription{experimental ? " (experimental model)" : ""}</h2>
           <p className="muted">Runs on this computer only. Results are drafts until a reviewer verifies them.</p>
+          {model?.startsWith("builtin-") && (
+            <p className="inline-warn">
+              Built-in base model (Microsoft TrOCR, trained on English handwriting): not trained on your letters, and its accuracy on Tagalog
+              handwriting has not been measured. Expect errors; correct and verify every line.
+            </p>
+          )}
         </header>
         <section className="modal-body" aria-live="polite">
           {error && <p className="inline-error">{error}</p>}

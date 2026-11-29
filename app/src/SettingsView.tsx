@@ -119,10 +119,11 @@ export function SettingsView({ dataRoot, onTeacherChange, children }: Props) {
         </div>
         <p className="muted small">If Google reports "high demand" (HTTP 503), wait and try again, or choose another model ID listed in the Gemini documentation.</p>
 
-        <h3>API key</h3>
+        <h3>API key (optional)</h3>
         <p className="muted small">
-          {settings.key_source ? `A key is available from: ${settings.key_source}.` : "No key stored."} Keys are kept in Windows Credential Manager,
-          never in the Scribe database, logs or repository.
+          {settings.key_source ? `A key is available from: ${settings.key_source}.` : "No key stored."} Scribe works without a key: Transcribe
+          locally uses the built-in model on this computer, and you can always type a transcript. A key is needed only to request Gemini reference
+          transcripts. Keys are kept in Windows Credential Manager, never in the Scribe database, logs or repository.
         </p>
         <div className="row">
           <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste a Gemini API key" autoComplete="off" aria-label="Gemini API key" />

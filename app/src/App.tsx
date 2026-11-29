@@ -49,6 +49,9 @@ export default function App() {
   const [teacherFor, setTeacherFor] = useState<string[] | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [activeModel, setActiveModel] = useState<string | null>(null);
+  const [builtinModel, setBuiltinModel] = useState<string | null>(null);
+  // An approved model when there is one, else the built-in model in experimental mode.
+  const localModel = activeModel ?? builtinModel;
   const [localFor, setLocalFor] = useState<string[] | null>(null);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Set<string> | null>(null);
@@ -59,7 +62,13 @@ export default function App() {
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setError(errorText(e)));
     api.teacherSettings().then(setTeacher).catch(() => {});
-    api.modelsOverview().then((o) => setActiveModel(o.active)).catch(() => {});
+    api
+      .modelsOverview()
+      .then((o) => {
+        setActiveModel(o.active);
+        setBuiltinModel(o.builtin);
+      })
+      .catch(() => {});
     refresh();
     const unlisten = listen<Progress>("import-progress", (e) => setProgress(e.payload));
     return () => void unlisten.then((f) => f());
@@ -208,8 +217,12 @@ export default function App() {
         )}
         {view === "letters" && (
           <>
-            {activeModel && pendingTeacher.length > 0 && (
-              <button onClick={() => setLocalFor(pendingTeacher)} disabled={busy} title={`Offline, with ${activeModel}`}>
+            {localModel && pendingTeacher.length > 0 && (
+              <button
+                onClick={() => setLocalFor(pendingTeacher)}
+                disabled={busy}
+                title={activeModel ? `Offline, with ${activeModel}` : "Offline, with the built-in base model (experimental)"}
+              >
                 Transcribe locally ({pendingTeacher.length})
               </button>
             )}
@@ -350,7 +363,7 @@ export default function App() {
                     user={info.user}
                     teacherEnabled={!!teacher?.enabled}
                     onOpenTeacher={() => setTeacherFor([letter.id])}
-                    onLocal={activeModel ? () => setLocalFor([letter.id]) : undefined}
+                    onLocal={localModel ? () => setLocalFor([letter.id]) : undefined}
                     onChanged={refresh}
                     reloadToken={reloadToken}
                   />
@@ -386,8 +399,8 @@ export default function App() {
       {localFor && (
         <LocalDialog
           letters={localFor}
-          model={null}
-          experimental={false}
+          model={activeModel ? null : builtinModel}
+          experimental={!activeModel}
           onClose={(changed) => {
             setLocalFor(null);
             if (changed) {

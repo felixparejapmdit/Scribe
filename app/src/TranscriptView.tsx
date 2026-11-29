@@ -185,8 +185,8 @@ export function TranscriptView({ letter, user, teacherEnabled, onOpenTeacher, on
           <div className="empty-transcript">
             <h3>No transcript for this version yet</h3>
             <p className="muted">
-              Reference transcriptions come from Gemini (cloud, only with authorization) or from a reviewer typing one. Local transcription arrives
-              with the embedded model.
+              Transcribe locally runs on this computer with no key and nothing sent anywhere. Reference transcriptions can also come from
+              Gemini (cloud, only with authorization) or from a reviewer typing one.
             </p>
             {teacherEnabled && letter.approved && (
               <button className="primary" onClick={onOpenTeacher}>

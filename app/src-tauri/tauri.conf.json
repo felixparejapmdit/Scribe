@@ -36,6 +36,7 @@
       "../../third_party/pdfium/pdfium.dll": "pdfium.dll",
       "../../third_party/pdfium/LICENSE-pdfium.txt": "licenses/LICENSE-pdfium-binaries.txt",
       "../../third_party/pdfium/licenses/": "licenses/pdfium/",
+      "../../third_party/trocr-base-handwritten/": "models/builtin/",
       "../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
     },
     "windows": {

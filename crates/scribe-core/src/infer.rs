@@ -163,7 +163,7 @@ impl Student {
     }
 }
 
-/// Loads a registered model after re-verifying its files.
+/// Loads a registered model, or the built-in one, after re-verifying its files.
 pub fn load_model(store: &Store, model_id: &str) -> Result<Student> {
     let (dir, pkg) = models::verify(store, model_id)?;
     let max_tokens = pkg.runtime["max_new_tokens"].as_u64().unwrap_or(128) as usize;

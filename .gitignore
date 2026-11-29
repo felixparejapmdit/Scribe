@@ -5,7 +5,7 @@
 /app/src-tauri/gen/
 
 # Fetched binaries and runtimes (checksum-pinned, re-fetch with scripts/)
-/third_party/pdfium/
+/third_party/
 
 # Private data, models and secrets must never be committed
 *.sqlite

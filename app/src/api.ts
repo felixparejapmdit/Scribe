@@ -265,6 +265,8 @@ export interface ModelSummary {
 export interface ModelsOverview {
   models: ModelSummary[];
   active: string | null;
+  /** The model shipped with Scribe, if installed; used (experimental only) while no model is active. */
+  builtin: string | null;
   config: GraduationConfig;
 }
 

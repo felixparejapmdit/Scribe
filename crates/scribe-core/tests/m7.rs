@@ -22,6 +22,38 @@ fn decodes_byte_level_tokens() {
 }
 
 #[test]
+fn built_in_model_works_without_registry_but_only_in_experimental_mode() {
+    let mut env = env();
+    two_letter_pdf(&env.inbox.join("bundle.pdf"));
+    import_all(&mut env);
+    let letters: Vec<String> = lib(&env).letters.iter().map(|l| l.id.clone()).collect();
+    let pkgs = tempfile::tempdir().unwrap();
+    let dir = tiny_package(pkgs.path(), models::BUILTIN_ID);
+    std::env::set_var("SCRIBE_BUILTIN_MODEL_DIR", &dir); // only BUILTIN_ID lookups read this variable
+    assert_eq!(models::builtin().unwrap().id, models::BUILTIN_ID);
+
+    let mut student = infer::load_model(&env.store, models::BUILTIN_ID).unwrap(); // not registered
+    let shared = Mutex::new(env.store);
+    let no = AtomicBool::new(false);
+    let err = infer::transcribe(&shared, &mut student, &letters, false, &|_, _, _| {}, &no).unwrap_err();
+    assert!(err.to_string().contains("active"), "{err}");
+    let report = infer::transcribe(&shared, &mut student, &letters, true, &|_, _, _| {}, &no).unwrap();
+    assert_eq!(report.transcribed.len(), 2, "{report:?}");
+    let store = shared.into_inner().unwrap();
+    let t = transcript::history(&store, &letters[0]).unwrap().remove(0);
+    assert_eq!(t.model_id.as_deref(), Some(models::BUILTIN_ID));
+    assert!(t.note.unwrap().contains("EXPERIMENTAL"));
+    let listed = models::list(&store).unwrap();
+    assert!(listed.iter().any(|m| m.id == models::BUILTIN_ID && m.status == "candidate" && !m.active), "recorded as a candidate on first use");
+
+    // The reserved ID cannot be registered, and a modified built-in file is refused.
+    assert!(models::register(&store, &dir, "Ana").unwrap_err().to_string().contains("reserved"));
+    fs::write(dir.join("vocab.json"), "{}").unwrap();
+    assert!(infer::load_model(&store, models::BUILTIN_ID).is_err());
+    std::env::remove_var("SCRIBE_BUILTIN_MODEL_DIR");
+}
+
+#[test]
 fn transcribes_letters_offline_with_integrity_and_active_model_rules() {
     let mut env = env();
     two_letter_pdf(&env.inbox.join("bundle.pdf"));

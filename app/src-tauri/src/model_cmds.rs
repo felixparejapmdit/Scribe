@@ -10,11 +10,14 @@ use tauri::State;
 pub struct ModelsOverview {
     models: Vec<ModelSummary>,
     active: Option<String>,
+    /// ID of the model shipped with Scribe, if installed (runs only in experimental mode).
+    builtin: Option<String>,
     config: GraduationConfig,
 }
 
 fn overview(state: &AppState) -> Cmd<ModelsOverview> {
-    with_store(state, |s| Ok(ModelsOverview { models: models::list(s)?, active: models::active(s)?, config: GraduationConfig::load(s)? }))
+    let builtin = models::builtin().map(|p| p.id);
+    with_store(state, |s| Ok(ModelsOverview { models: models::list(s)?, active: models::active(s)?, builtin, config: GraduationConfig::load(s)? }))
 }
 
 #[tauri::command(async)]

@@ -108,6 +108,17 @@ export function ModelsView({ user, onActiveChange, children }: { user: string; o
           Active: <strong className="mono">{ov.active ?? "none"}</strong>
         </p>
         <p className="muted small">
+          {ov.builtin ? (
+            <>
+              Built-in: <span className="mono">{ov.builtin}</span> (microsoft/trocr-base-handwritten, MIT licence, shipped with Scribe).
+              {!ov.active && " Until a model passes graduation and is approved, it transcribes in experimental mode."} It is not trained on
+              your letters and its accuracy on Tagalog handwriting has not been measured.
+            </>
+          ) : (
+            "The built-in model is not installed (run scripts/fetch-model.ps1 in a development checkout)."
+          )}
+        </p>
+        <p className="muted small">
           Only a model that passed graduation and was approved by a person can become active. The previously active model stays available for
           rollback.
         </p>
